@@ -134,9 +134,12 @@ async function flushPendingSaves(){
 let _shSaving=false;
 async function saveShoppingDB(){
   if(!db)return;
-  // No guardar hasta que loadShoppingDB() haya traído los datos reales del servidor —
-  // si no, se sobreescribe el documento remoto con shoppingItems vacío/default.
-  if(!_shoppingLoaded){console.warn('saveShoppingDB: skipped, not loaded yet');return;}
+  // No guardar hasta tener la lista real — si no, se sobreescribe el documento remoto.
+  if(!_shoppingLoaded){
+    await loadShoppingDB(); // lo agregado mientras tanto se junta con la lista real
+    if(!_shoppingLoaded){showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');return;}
+    renderSh();
+  }
   const hasKeys=Object.keys(shoppingItems||{}).length>0;
   if(!hasKeys){console.warn('saveShoppingDB: skipped empty data');_shSaving=false;return;}
   _shSaving=true;
@@ -145,37 +148,53 @@ async function saveShoppingDB(){
   finally{setTimeout(()=>{_shSaving=false;},1500);}
 }
 
-async function loadShoppingDB(){
-  if(!db)return;
-  try{
-    const snap=await userCol().doc('shopping').get();
-    const cats=(setupCfg.shopCats&&setupCfg.shopCats.length)?setupCfg.shopCats:DEFAULT_SHOP;
-    cats.forEach((_,i)=>{if(!shoppingItems['cat'+i])shoppingItems['cat'+i]=[];});
-    if(snap.exists){
-      const data=snap.data();
-      if(data.cats){
-        Object.keys(data.cats).forEach(k=>{shoppingItems[k]=data.cats[k]||[];});
-      }
-      // Migrate old keys
-      const oldMap={super:'cat0',casa:'cat1',pers:'cat2',mama:'cat3',neg:'cat4',supermercado:'cat0'};
-      Object.keys(oldMap).forEach(old=>{
-        if(shoppingItems[old]&&shoppingItems[old].length){
-          shoppingItems[oldMap[old]]=[...(shoppingItems[oldMap[old]]||[]),...shoppingItems[old]];
-          delete shoppingItems[old];
-        }
-      });
-      // Clear bought if new week
-      const lastWeek=localStorage.getItem('fp_last_shopping_week');
-      const thisWeek=wid();
-      if(lastWeek&&lastWeek!==thisWeek){
-        Object.keys(shoppingItems).forEach(k=>{
-          shoppingItems[k]=(shoppingItems[k]||[]).filter(i=>!i.done);
-        });
-      }
-      localStorage.setItem('fp_last_shopping_week',thisWeek);
+function adoptShopping(data){
+  const cats=(setupCfg.shopCats&&setupCfg.shopCats.length)?setupCfg.shopCats:DEFAULT_SHOP;
+  // Primera carga: apartar lo escrito antes, para juntarlo al final
+  let mine=null;
+  if(!_shoppingLoaded){mine=shoppingItems;shoppingItems={};}
+  cats.forEach((_,i)=>{if(!shoppingItems['cat'+i])shoppingItems['cat'+i]=[];});
+  if(data){
+    if(data.cats){
+      Object.keys(data.cats).forEach(k=>{shoppingItems[k]=data.cats[k]||[];});
     }
-  }catch(e){console.log('Shopping fresh');}
-  finally{_shoppingLoaded=true;}
+    // Migrate old keys
+    const oldMap={super:'cat0',casa:'cat1',pers:'cat2',mama:'cat3',neg:'cat4',supermercado:'cat0'};
+    Object.keys(oldMap).forEach(old=>{
+      if(shoppingItems[old]&&shoppingItems[old].length){
+        shoppingItems[oldMap[old]]=[...(shoppingItems[oldMap[old]]||[]),...shoppingItems[old]];
+        delete shoppingItems[old];
+      }
+    });
+    // Clear bought if new week
+    const lastWeek=localStorage.getItem('fp_last_shopping_week');
+    const thisWeek=wid();
+    if(lastWeek&&lastWeek!==thisWeek){
+      Object.keys(shoppingItems).forEach(k=>{
+        shoppingItems[k]=(shoppingItems[k]||[]).filter(i=>!i.done);
+      });
+    }
+    localStorage.setItem('fp_last_shopping_week',thisWeek);
+  }
+  if(mine)Object.entries(mine).forEach(([k,items])=>{
+    if(items&&items.length)shoppingItems[k]=[...(shoppingItems[k]||[]),...items];
+  });
+  _shoppingLoaded=true;
+}
+
+// Solo cuenta como cargada si la lectura salió bien
+let _shoppingLoading=null;
+function loadShoppingDB(){
+  if(!db)return Promise.resolve();
+  if(_shoppingLoading)return _shoppingLoading;
+  _shoppingLoading=(async()=>{
+    try{
+      const snap=await userCol().doc('shopping').get();
+      adoptShopping(snap.exists?snap.data():null);
+    }catch(e){console.log('Shopping load:',e);}
+    finally{_shoppingLoading=null;}
+  })();
+  return _shoppingLoading;
 }
 
 let _unsubShopping=null;
@@ -189,6 +208,13 @@ function subscribeShoppingDB(){
       if(document.activeElement?.classList.contains('sh-text'))return;
       if(snap.exists){
         const data=snap.data();
+        if(!_shoppingLoaded){
+          const pending=Object.values(shoppingItems).some(v=>v&&v.length);
+          adoptShopping(data);
+          renderSh();
+          if(pending)saveShoppingDB();
+          return;
+        }
         const oldMap={super:'cat0',casa:'cat1',pers:'cat2',mama:'cat3',neg:'cat4',supermercado:'cat0'};
         Object.keys(data.cats||{}).forEach(k=>{
           shoppingItems[oldMap[k]||k]=data.cats[k]||[];
@@ -276,19 +302,33 @@ function subscribeDB(){
 // ── PERSISTENT TASKS ──────────────────────
 let pendingTasks=[];
 
-async function loadPendingTasks(){
-  if(!db)return;
-  try{
-    const snap=await userCol().doc('pending_tasks').get();
-    if(snap.exists){
-      pendingTasks=(snap.data().tasks||[]).filter(t=>!t.deletedDate);
-    }
-  }catch(e){console.log('No pending tasks');}
+let _pendingLoaded=false,_pendingLoading=null;
+function loadPendingTasks(){
+  if(!db)return Promise.resolve();
+  if(_pendingLoading)return _pendingLoading;
+  _pendingLoading=(async()=>{
+    try{
+      const snap=await userCol().doc('pending_tasks').get();
+      const remote=snap.exists?(snap.data().tasks||[]).filter(t=>!t.deletedDate):null;
+      if(!_pendingLoaded){
+        // Juntar con lo agregado antes de que cargara
+        const mine=new Set(pendingTasks.map(t=>t.id));
+        pendingTasks=[...(remote||[]).filter(t=>!mine.has(t.id)),...pendingTasks];
+        _pendingLoaded=true;
+      } else if(remote)pendingTasks=remote;
+    }catch(e){console.log('No pending tasks');}
+    finally{_pendingLoading=null;}
+  })();
+  return _pendingLoading;
 }
 
 async function savePendingTasks(){
   if(!db)return;
   if(!pendingTasks){console.warn('savePendingTasks: skipped null data');return;}
+  if(!_pendingLoaded){
+    await loadPendingTasks();
+    if(!_pendingLoaded){showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');return;}
+  }
   try{await userCol().doc('pending_tasks').set({tasks:pendingTasks});}
   catch(e){console.error('Pending save:',e);}
 }
