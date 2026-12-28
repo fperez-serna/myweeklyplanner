@@ -2094,19 +2094,14 @@ async function generateAnnualReport(){
     ?['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
     :['January','February','March','April','May','June','July','August','September','October','November','December'];
 
+  let incomeMonths=0;
+  const now=new Date();
   for(let m=0;m<12;m++){
     const monthKey='budget_actual_'+year+'_'+String(m+1).padStart(2,'0');
+    let actuals=null,hasExpense=false;
     try{
       const snap=await userCol().doc(monthKey).get();
-      if(snap.exists){
-        const data=snap.data();
-        (data.income||[]).forEach(i=>{
-          const key=i.desc||i.name||'Ingreso';
-          if(!allIncomeSources[key])allIncomeSources[key]=0;
-          allIncomeSources[key]+=(i.amt||0);
-          totalAnnualIncome+=(i.amt||0);
-        });
-      }
+      if(snap.exists)actuals=snap.data();
     }catch(e){}
     const firstDay=new Date(year,m,1);
     const lastDay=new Date(year,m+1,0);
@@ -2132,6 +2127,7 @@ async function generateAnnualReport(){
                     if(!allRubros[g.cat])allRubros[g.cat]=0;
                     allRubros[g.cat]+=(g.monto||0);
                     totalAnnualGastos+=(g.monto||0);
+                    hasExpense=true;
                   });
                 }
               }
@@ -2140,6 +2136,20 @@ async function generateAnnualReport(){
         }catch(e){}
       }
       d.setDate(d.getDate()+7);
+    }
+    // Ingresos mensuales: cuentan los meses con movimientos y el mes en curso.
+    // Los meses antiguos traen su ingreso en el propio mes; los demás, el del presupuesto.
+    const current=year===now.getFullYear()&&m===now.getMonth();
+    const future=new Date(year,m,1)>now;
+    const own=(actuals&&actuals.income)||null;
+    if(!future&&(own||current||hasExpense||actuals)){
+      incomeMonths++;
+      (own||budgetData.income||[]).forEach(i=>{
+        const key=i.desc||i.name||'Ingreso';
+        if(!allIncomeSources[key])allIncomeSources[key]=0;
+        allIncomeSources[key]+=(i.amt||0);
+        totalAnnualIncome+=(i.amt||0);
+      });
     }
   }
 
@@ -2206,8 +2216,8 @@ async function generateAnnualReport(){
   const iW=[pw-80,40,40];
   tableHeader(es?['Descripcion','Total anual','Promedio mensual']:['Description','Annual total','Monthly avg'],iW);
   const incEntries=Object.entries(allIncomeSources);
-  incEntries.length?incEntries.forEach(([n,t])=>tableRow([n,fmt(t),fmt(Math.round(t/12))],iW)):tableRow([es?'(Sin ingresos registrados)':'(No income recorded)','--','--'],iW);
-  tableRow([es?'Total':'Total',fmt(totalAnnualIncome),fmt(Math.round(totalAnnualIncome/12))],iW,true,true);
+  incEntries.length?incEntries.forEach(([n,t])=>tableRow([n,fmt(t),fmt(Math.round(t/(incomeMonths||1)))],iW)):tableRow([es?'(Sin ingresos registrados)':'(No income recorded)','--','--'],iW);
+  tableRow([es?'Total':'Total',fmt(totalAnnualIncome),fmt(Math.round(totalAnnualIncome/(incomeMonths||1)))],iW,true,true);
   y+=3;
 
   sectionTitle(es?'II. Gastos por rubro':'II. Expenses by category');
