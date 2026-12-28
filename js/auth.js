@@ -189,21 +189,30 @@ async function forgotPassword(){
   }catch(e){alert(isEn()?'Error sending email':'Error al enviar el email');}
 }
 
+// Datos de la cuenta que quedan guardados en este equipo
+const USER_STORAGE_KEYS=['wp_config','wp_uid','wp_never_quick_gasto','gct','gct_exp',
+  'fp_last_shopping_week','weather_lat','weather_lon','weather_city'];
+function clearUserData(){USER_STORAGE_KEYS.forEach(k=>localStorage.removeItem(k));}
+
+let _signingOut=false;
 async function signOut(){
+  _signingOut=true;
   showToast(isEn()?'Saving...':'Guardando...');
-  await flushPendingSaves();
-  // Limpiar caché de Firestore antes de cerrar sesión para que otro usuario
-  // no vea datos del usuario anterior en el mismo dispositivo
-  try { await db.clearPersistence(); } catch(e) {}
-  auth.signOut().then(()=>{
-    currentUser=null;
-    const wall=document.getElementById('payment-wall');
-    if(wall)wall.remove();
-    document.getElementById('login-screen').style.display='flex';
-    document.querySelector('.db').style.display='none';
-    document.getElementById('logout-btn').style.display='none';
-    applyLoginLang();
-  });
+  // Esperar a que lo pendiente llegue al servidor (máximo 5 s, por si no hay señal)
+  let synced=false;
+  try{
+    await Promise.race([
+      (async()=>{await flushPendingSaves();await db.waitForPendingWrites();synced=true;})(),
+      new Promise(r=>setTimeout(r,5000))
+    ]);
+  }catch(e){}
+  await auth.signOut();
+  clearUserData();
+  // Borrar la caché de Firestore solo si no queda nada sin enviar.
+  // Firestore exige cerrarlo antes de poder borrarla.
+  if(synced){try{await db.terminate();await db.clearPersistence();}catch(e){}}
+  // Recargar vacía todos los datos en memoria y en pantalla
+  window.location.reload();
 }
 
 // ── MAIN INIT ──────────────────────────────
@@ -218,6 +227,11 @@ async function signOut(){
 
   auth.onAuthStateChanged(async user=>{
     if(user){
+      // Cambió la cuenta sin pasar por "cerrar sesión" (otra pestaña, sesión vencida)
+      if(currentUser&&currentUser.uid!==user.uid){window.location.reload();return;}
+      const lastUid=localStorage.getItem('wp_uid');
+      if(lastUid&&lastUid!==user.uid)clearUserData();
+      localStorage.setItem('wp_uid',user.uid);
       currentUser=user;
 
       // Check if user has paid access
@@ -291,6 +305,8 @@ async function signOut(){
       fetchGCal();
       initGCal();
     } else {
+      // Sesión cerrada desde otra pestaña o vencida: limpiar igual
+      if(currentUser&&!_signingOut){clearUserData();window.location.reload();return;}
       document.getElementById('login-screen').style.display='flex';
       document.querySelector('.db').style.display='none';
       document.getElementById('logout-btn').style.display='none';
