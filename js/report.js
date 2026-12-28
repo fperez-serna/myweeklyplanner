@@ -537,58 +537,38 @@ function createSmartSelect({id, options, value='', placeholder='—', onChange, 
 const BACKUP_DAYS = 7;
 const BACKUP_KEY = 'wp_last_backup_date';
 
+// Lee todo lo que entra en un respaldo. Si algo no se puede leer, falla: un
+// respaldo a medias haría creer que está completo.
+async function collectBackupDocs(extraIds=[]){
+  const ids=['budget_config','shopping','config','pending_tasks','annual_data','loan_payments',...extraIds];
+  // Semana actual y las 4 anteriores
+  for(let w=0; w<5; w++){
+    const d = new Date(weekDays[0]);
+    d.setDate(d.getDate() - w*7);
+    ids.push('week_' + dk(d));
+  }
+  // Montos reales de los últimos 13 meses
+  const now = new Date();
+  for(let i=0; i<13; i++){
+    const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
+    ids.push('budget_actual_'+d.getFullYear()+'_'+String(d.getMonth()+1).padStart(2,'0'));
+  }
+  const docs = {};
+  await Promise.all([...new Set(ids)].map(async id=>{
+    const s = await userCol().doc(id).get();
+    if(s.exists) docs[id] = s.data();
+  }));
+  return docs;
+}
+
+// Devuelve false si no se pudo hacer
 async function autoBackup(){
-  if(!db||!currentUser)return;
+  if(!db||!currentUser)return false;
   const today = new Date().toISOString().slice(0,10); // YYYY-MM-DD
   const lastBackup = localStorage.getItem(BACKUP_KEY+'_'+currentUser.uid);
-  if(lastBackup === today) return; // already backed up today
+  if(lastBackup === today) return true; // already backed up today
   try{
-    // Collect all current data
-    const snapshot = {};
-    
-    // Week data (current week + last 4 weeks)
-    const weekPromises = [];
-    for(let w=0; w<5; w++){
-      const d = new Date(weekDays[0]);
-      d.setDate(d.getDate() - w*7);
-      const key = 'week_' + dk(d);
-      weekPromises.push(
-        userCol().doc(key).get()
-          .then(s => { if(s.exists) snapshot[key] = s.data(); })
-          .catch(()=>{})
-      );
-    }
-    await Promise.all(weekPromises);
-    
-    // Budget config
-    const budgetSnap = await userCol().doc('budget_config').get();
-    if(budgetSnap.exists) snapshot['budget_config'] = budgetSnap.data();
-    
-    // Shopping
-    const shopSnap = await userCol().doc('shopping').get();
-    if(shopSnap.exists) snapshot['shopping'] = shopSnap.data();
-    
-    // Config
-    const cfgSnap = await userCol().doc('config').get();
-    if(cfgSnap.exists) snapshot['config'] = cfgSnap.data();
-    
-    // Pending tasks
-    const pendSnap = await userCol().doc('pending_tasks').get();
-    if(pendSnap.exists) snapshot['pending_tasks'] = pendSnap.data();
-
-    // Budget monthly actuals (last 13 months)
-    const budgetMonthPromises = [];
-    const now = new Date();
-    for(let i=0; i<13; i++){
-      const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
-      const key = 'budget_actual_'+d.getFullYear()+'_'+String(d.getMonth()+1).padStart(2,'0');
-      budgetMonthPromises.push(
-        userCol().doc(key).get()
-          .then(s=>{ if(s.exists) snapshot[key]=s.data(); })
-          .catch(()=>{})
-      );
-    }
-    await Promise.all(budgetMonthPromises);
+    const snapshot = await collectBackupDocs();
 
     // Save backup
     if(Object.keys(snapshot).length > 0){
@@ -603,8 +583,10 @@ async function autoBackup(){
       // Clean up old backups (keep last 7 days)
       await cleanOldBackups();
     }
+    return true;
   }catch(e){
     console.warn('Backup failed (non-critical):', e);
+    return false;
   }
 }
 
@@ -644,21 +626,25 @@ async function restoreFromBackup(dateStr){
     const {docs} = snap.data();
     showToast(es?'Restaurando...' : 'Restoring...');
     
-    // Save current state as emergency backup before restoring
-    const emergencyDate = new Date().toISOString().slice(0,16).replace('T','_').replace(':','-');
+    // Copia de lo actual antes de restaurar. Si no se puede leer o guardar, no se restaura.
+    flushWeekSaves();
+    const current = await collectBackupDocs(Object.keys(docs));
+    const emergencyDate = new Date().toISOString().slice(0,19).replace('T','_').replace(/:/g,'-');
     await userCol().doc('backups').collection('daily').doc('pre_restore_'+emergencyDate).set({
       date: emergencyDate,
       ts: Date.now(),
-      docs: {} // we'll fill this minimally
-    }).catch(()=>{});
+      docs: current
+    });
 
     // Restore each doc
-    const restorePromises = Object.entries(docs).map(([docId, data]) => 
-      userCol().doc(docId).set(data).catch(e => console.warn('Failed to restore', docId, e))
-    );
-    await Promise.all(restorePromises);
+    await Promise.all(Object.entries(docs).map(([docId, data]) =>
+      docId==='loan_payments'
+        // Solo las semanas que trae el respaldo; las posteriores se conservan
+        ? userCol().doc(docId).set(data,{mergeFields:Object.keys(data)})
+        : userCol().doc(docId).set(data)
+    ));
     await Promise.all(Object.entries(docs).filter(([id])=>id.startsWith('week_'))
-      .map(([id,data])=>saveLoanPayments(id,data).catch(e=>console.warn('Failed to restore loan payments',id,e))));
+      .map(([id,data])=>saveLoanPayments(id,data)));
     
     showToast(es?'Datos restaurados — recargando...' : 'Data restored — reloading...');
     setTimeout(() => window.location.reload(), 1500);
@@ -721,7 +707,7 @@ async function forceBackupNow(){
   if(btn){btn.disabled=true;btn.textContent=es?'Guardando...':'Saving...';}
   try{
     localStorage.removeItem(BACKUP_KEY+'_'+currentUser.uid);
-    await autoBackup();
+    if(!await autoBackup()) throw new Error('backup');
     if(btn){btn.textContent=es?'Respaldo guardado':'Backup saved';}
     setTimeout(()=>document.getElementById('backups-modal')?.remove(),1200);
   }catch(e){
