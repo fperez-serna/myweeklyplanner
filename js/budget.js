@@ -664,8 +664,7 @@ async function loadMonthGastos(){
   // Build per-card last cut dates
   const cardCutDates={};
   (budgetData.debts||[]).filter(d=>d.tipo==='tarjeta'&&d.fechaCorte).forEach(d=>{
-    const thisMonthCut=new Date(now.getFullYear(),now.getMonth(),d.fechaCorte);
-    cardCutDates[d.nombre]=thisMonthCut<=now?thisMonthCut:new Date(now.getFullYear(),now.getMonth()-1,d.fechaCorte);
+    cardCutDates[d.nombre]=lastCutDate(d.fechaCorte,now);
     periodSums[d.nombre]=0;
   });
   const firstDay=new Date(budgetYear,budgetMonth,1);
@@ -787,13 +786,20 @@ async function saveBudgetData(){
   }
 }
 
+// Fecha de corte de un mes: si el mes es más corto (29, 30, 31), es su último día
+function cutDate(year,month,day){
+  return new Date(year,month,Math.min(day,new Date(year,month+1,0).getDate()));
+}
+function lastCutDate(day,now){
+  const thisMonth=cutDate(now.getFullYear(),now.getMonth(),day);
+  return thisMonth<=now?thisMonth:cutDate(now.getFullYear(),now.getMonth()-1,day);
+}
+
 function corteDaysLeft(diaCorte){
   if(!diaCorte)return null;
   const now=new Date();now.setHours(0,0,0,0);
-  // Clamp día al último día válido del mes para evitar desborde (ej. día 31 en febrero)
-  const clampDay=(y,m,d)=>{const max=new Date(y,m+1,0).getDate();return new Date(y,m,Math.min(d,max));};
-  const thisMonth=clampDay(now.getFullYear(),now.getMonth(),diaCorte);
-  const nextMonth=clampDay(now.getFullYear(),now.getMonth()+1,diaCorte);
+  const thisMonth=cutDate(now.getFullYear(),now.getMonth(),diaCorte);
+  const nextMonth=cutDate(now.getFullYear(),now.getMonth()+1,diaCorte);
   const target=thisMonth>=now?thisMonth:nextMonth;
   return Math.round((target-now)/(1000*60*60*24));
 }
@@ -1027,8 +1033,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       const tarjetaPeriodoLabel=(()=>{
         if(!debt.fechaCorte)return '';
         const now=new Date();now.setHours(0,0,0,0);
-        const thisMonthCut=new Date(now.getFullYear(),now.getMonth(),debt.fechaCorte);
-        const lastCut=thisMonthCut<=now?thisMonthCut:new Date(now.getFullYear(),now.getMonth()-1,debt.fechaCorte);
+        const lastCut=lastCutDate(debt.fechaCorte,now);
         const cutStr=lastCut.getDate()+'/'+(lastCut.getMonth()+1);
         const todayStr=now.getDate()+'/'+(now.getMonth()+1);
         return es?`del ${cutStr} al ${todayStr}`:`${cutStr} – ${todayStr}`;
