@@ -112,6 +112,7 @@ let annualData={income:[],expenses:[]}; // annual income/expenses
 let budgetData={income:[],groups:[],debts:[]};
 let cardPeriodSums={};
 let debtPayments={};
+let debtPaymentsByMonth={}; // {deuda:{'2026-12':1000}} para saber qué abonos faltan de aplicar
 let _lastDashboardTotals={};
 
 // Solo se puede guardar el presupuesto del mes que se cargó completo.
@@ -609,8 +610,8 @@ function getDefaultGroups(){
 
 async function loadMonthGastos(){
   const totals={};
-  cardPeriodSums={};
-  debtPayments={};
+  const periodSums={},payments={},byMonth={};
+  const monthKey=budgetMonthKey();
   const now=new Date();now.setHours(0,0,0,0);
   // Build per-card last cut dates
   const cardCutDates={};
@@ -639,12 +640,19 @@ async function loadMonthGastos(){
         items.forEach(g=>{
           if(!g.cat||!g.monto)return;
           if(g.cat===PAGO_CREDITO_CAT){
-            if(g.pagoCon)debtPayments[g.pagoCon]=(debtPayments[g.pagoCon]||0)+g.monto;
+            if(g.pagoCon){
+              payments[g.pagoCon]=(payments[g.pagoCon]||0)+g.monto;
+              if(dayDate<=lastDay){
+                const ym=dk(dayDate).slice(0,7);
+                const m=byMonth[g.pagoCon]||(byMonth[g.pagoCon]={});
+                m[ym]=(m[ym]||0)+g.monto;
+              }
+            }
             return;
           }
           totals[g.cat]=(totals[g.cat]||0)+g.monto;
           if(g.pagoCon&&cardCutDates[g.pagoCon]&&dayDate>=cardCutDates[g.pagoCon]){
-            cardPeriodSums[g.pagoCon]=(cardPeriodSums[g.pagoCon]||0)+g.monto;
+            periodSums[g.pagoCon]=(periodSums[g.pagoCon]||0)+g.monto;
           }
         });
       });
@@ -652,6 +660,12 @@ async function loadMonthGastos(){
     d.setDate(d.getDate()+7);
   }
   await Promise.all(promises);
+  // Si mientras tanto se cambió de mes, no pisar los datos del mes actual
+  if(monthKey===budgetMonthKey()){
+    cardPeriodSums=periodSums;
+    debtPayments=payments;
+    debtPaymentsByMonth=byMonth;
+  }
   return totals;
 }
 
@@ -919,7 +933,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       const isTarjeta=debt.tipo==='tarjeta';
       const paid=debtPayments[debt.nombre]||0;
       const saldoBase=debt.saldo||0;
-      const effectiveSaldo=isTarjeta?Math.max(0,saldoBase-Math.max(0,paid-_debtAlreadySubtracted(debt))):saldoBase;
+      const effectiveSaldo=isTarjeta?Math.max(0,saldoBase-_debtPendingPayments(debt)):saldoBase;
       const intMensual=debt.tasa>0?saldoBase*(debt.tasa/100):0;
       const minPago=saldoBase>0?Math.max(intMensual+saldoBase*0.015,intMensual*1.1):0;
       const pagado=debt.totalOriginal>0?Math.min(100,Math.round(isTarjeta?(effectiveSaldo/debt.totalOriginal)*100:((debt.totalOriginal-effectiveSaldo)/debt.totalOriginal)*100)):0;
@@ -1850,34 +1864,39 @@ async function debtToggleSaldoOverride(di){
 }
 
 
-function _debtAlreadySubtracted(debt){
-  if(!debt.cicloUltimoCierre||!debt.saldoCerradoConPagos)return 0;
-  const corte=parseInt(debt.corte)||parseInt(debt.fechaCorte)||0;
-  if(!corte)return 0;
-  const hoy=activeDate||new Date();
-  const lastCorteDate=new Date(hoy.getFullYear(),hoy.getMonth(),corte);
-  if(corte>hoy.getDate())lastCorteDate.setMonth(lastCorteDate.getMonth()-1);
-  const lastCierre=new Date(debt.cicloUltimoCierre+'T12:00:00');
-  return lastCierre>=lastCorteDate?(debt.saldoCerradoConPagos||0):0;
+// Abonos registrados que todavía no se han descontado del saldo base
+function _debtPendingPayments(debt){
+  const applied=debt.abonosAplicados||{};
+  return Object.entries(debtPaymentsByMonth[debt.nombre]||{})
+    .reduce((s,[ym,v])=>s+Math.max(0,v-(applied[ym]||0)),0);
 }
 
 async function debtClosePeriod(di){
   const es=!isEn();
   const debt=budgetData.debts?.[di];
   if(!debt)return;
-  const paid=debtPayments[debt.nombre]||0;
-  if(!paid){showToast(es?'Sin pagos registrados este ciclo':'No payments this cycle');return;}
-  const newPaid=Math.max(0,paid-_debtAlreadySubtracted(debt));
+  const byMonth=debtPaymentsByMonth[debt.nombre]||{};
+  if(!Object.keys(byMonth).length){showToast(es?'Sin pagos registrados este ciclo':'No payments this cycle');return;}
+  const newPaid=_debtPendingPayments(debt);
   if(!newPaid){showToast(es?'Sin pagos nuevos desde el último cierre':'No new payments since last close');return;}
+  const before={...debt};
   const newSaldo=Math.max(0,(debt.saldo||0)-newPaid);
+  const applied={...(debt.abonosAplicados||{})};
+  Object.entries(byMonth).forEach(([ym,v])=>{applied[ym]=Math.max(applied[ym]||0,v);});
   debt.saldo=newSaldo;
-  debt.saldoCerradoConPagos=paid;
-  debt.cicloUltimoCierre=dk(activeDate);
+  debt.abonosAplicados=applied;
+  debt.saldoCerradoConPagos=debtPayments[debt.nombre]||0;
+  debt.cicloUltimoCierre=dk(new Date());
   delete debt.saldoManualOverride;
-  await saveBudgetConfig();
+  if(!await saveBudgetConfig()){
+    // No se guardó: dejar la deuda como estaba
+    budgetData.debts[di]=before;
+    return;
+  }
   const d=await loadMonthGastos();
   renderBudget(d);
-  showToast(es?`Ciclo cerrado — nuevo saldo base: ${fmt(newSaldo)}`:`Cycle closed — new base balance: ${fmt(newSaldo)}`);
+  const saldoTxt='$'+(Math.round(newSaldo)||0).toLocaleString();
+  showToast(es?`Ciclo cerrado — nuevo saldo base: ${saldoTxt}`:`Cycle closed — new base balance: ${saldoTxt}`);
 }
 
 // ── ANNUAL SECTION ─────────────────────────────────────
