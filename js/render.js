@@ -232,7 +232,10 @@ function toggleTask(el){
   const t=(weekData.tasks||[]).find(t=>t.id===id);
   // Also check pendingTasks
   const pt=pendingTasks.find(p=>p.id===id);
-  if(t){
+  if(t&&doneInLaterWeek(t,pt,dk(weekDays[6]))){
+    // Se completó en otra semana: desmarcar la regresa a pendiente en las dos
+    pt.done=false;delete pt.doneDate;savePendingTasks();
+  } else if(t){
     if(t.doneOnDay!==undefined){
       delete t.doneOnDay;
       // Restore to pending if undone

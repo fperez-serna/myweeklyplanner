@@ -180,7 +180,8 @@ function renderReport(){
       const fDone=[1,2,3].filter(n=>fd[entry.di+'_'+n]!==undefined||fd[String(entry.di)+'_'+String(n)]!==undefined).length;
       focusTotal+=fTotal;focusDone+=Math.min(fDone,fTotal);
       const tasks=(entry.data.tasks||[]).filter(t=>t.addedOnDay===entry.di);
-      const done=tasks.filter(t=>t.doneOnDay!==undefined).length;
+      const weekEnd=(()=>{const d=new Date(reportYear,reportMonth,day);d.setDate(d.getDate()+6-entry.di);return dk(d);})();
+      const done=tasks.filter(t=>t.doneOnDay!==undefined||doneInLaterWeek(t,pendingTasks.find(p=>p.id===t.id),weekEnd)).length;
       tasksTotal+=tasks.length;tasksDone+=done;
       const dayPct=fTotal>0?Math.round((fDone/fTotal)*100):0;
       if(dayPct>bestPct){bestPct=dayPct;bestDay=day;}

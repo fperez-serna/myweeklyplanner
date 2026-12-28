@@ -66,6 +66,10 @@ function dayIdx(){return weekDays.findIndex(d=>dk(d)===dk(activeDate));}
 function showSync(){const s=document.getElementById('sync-badge');s.classList.add('show');setTimeout(()=>s.classList.remove('show'),2000);}
 
 // ── TASKS LOGIC ────────────────────────────
+// Arrastrada y completada en una semana posterior: también se ve hecha en la suya
+function doneInLaterWeek(t,p,weekEnd){
+  return t.doneOnDay===undefined&&!!p&&!!p.done&&p.doneDate>weekEnd;
+}
 function tasksForDay(di){
   const weekTasks=(weekData.tasks||[]).filter(t=>{
     if(t.addedOnDay>di)return false;
@@ -74,7 +78,8 @@ function tasksForDay(di){
     return true;
   }).map(t=>{
     const p=pendingTasks.find(p=>p.id===t.id);
-    return p&&p.textEdited?{...t,text:p.text}:t;
+    const u=p&&p.textEdited?{...t,text:p.text}:t;
+    return doneInLaterWeek(t,p,dk(weekDays[6]))?{...u,doneOnDay:6}:u;
   });
   // Add undone tasks from previous weeks
   const currentWeekIds=new Set((weekData.tasks||[]).map(t=>t.id));
