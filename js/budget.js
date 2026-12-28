@@ -130,6 +130,19 @@ function budgetHasData(cfg){
     (cfg.groups||[]).some(g=>(g.subs||[]).some(s=>s.presup)));
 }
 
+// Presupuesto y real por rubro, para pantalla, PDF y Excel.
+// Las partidas sin rubro van en "Sin clasificar" para que el total cuadre.
+function budgetRubroMap(){
+  const map={};
+  (budgetData.groups||[]).forEach(g=>g.subs.forEach(sub=>{
+    const rubro=(!sub.rubro||sub.rubro==='—')?(isEn()?'Unclassified':'Sin clasificar'):sub.rubro;
+    if(!map[rubro])map[rubro]={presup:0,manual:0};
+    map[rubro].presup+=sub.presup||0;
+    map[rubro].manual+=sub.actual||0;
+  }));
+  return map;
+}
+
 async function loadBudgetDebts(){
   if(!db||!currentUser)return;
   try{
@@ -310,15 +323,7 @@ async function budgetExportPDF(){
   pdf.text(es?'Sin clasificar':'Unclassified',200,y+4,{align:'right'});
   y+=8;
 
-  const rubroMap={};
-  budgetData.groups.forEach(g=>{
-    g.subs.forEach(sub=>{
-      if(!sub.rubro||sub.rubro==='—')return;
-      if(!rubroMap[sub.rubro])rubroMap[sub.rubro]={presup:0,manual:0};
-      rubroMap[sub.rubro].presup+=sub.presup;
-      rubroMap[sub.rubro].manual+=sub.actual;
-    });
-  });
+  const rubroMap=budgetRubroMap();
   Object.entries(dashSnap).forEach(([cat,total])=>{if(total>0&&!rubroMap[cat])rubroMap[cat]={presup:0,manual:0};});
 
   let tP=0,tM=0,tD=0,tS=0;
@@ -408,12 +413,7 @@ function budgetExportExcel(){
   addSheet(wb,budData,es?'Gastos planeados':'Planned expenses',[{wch:20},{wch:25},{wch:15},{wch:15},{wch:20}]);
 
   // 4. Resumen por rubro
-  const rubroMap={};
-  budgetData.groups.forEach(g=>g.subs.forEach(sub=>{
-    if(!sub.rubro||sub.rubro==='—')return;
-    if(!rubroMap[sub.rubro])rubroMap[sub.rubro]={presup:0,manual:0};
-    rubroMap[sub.rubro].presup+=sub.presup;rubroMap[sub.rubro].manual+=sub.actual;
-  }));
+  const rubroMap=budgetRubroMap();
   const resData=[[es?'Rubro':'Category',es?'Presupuestado':'Budgeted',es?'Real':'Actual',es?'Dashboard':'Dashboard',es?'Diferencia':'Difference']];
   Object.entries(rubroMap).forEach(([rubro,d])=>{
     const dash=_lastDashboardTotals[rubro]||0;
@@ -1045,15 +1045,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
 
   // RESUMEN POR RUBRO
   // Build rubro summary from all subs
-  const rubroMap={};
-  budgetData.groups.forEach(g=>{
-    g.subs.forEach(sub=>{
-      if(!sub.rubro||sub.rubro==='—')return;
-      if(!rubroMap[sub.rubro])rubroMap[sub.rubro]={presup:0,manual:0};
-      rubroMap[sub.rubro].presup+=sub.presup;
-      rubroMap[sub.rubro].manual+=sub.actual;
-    });
-  });
+  const rubroMap=budgetRubroMap();
   // Add debt abonos as a special rubro entry
   const totalAbonos2=Object.values(debtPayments).reduce((s,v)=>s+v,0);
   if(totalAbonos2>0){
