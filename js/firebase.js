@@ -302,14 +302,28 @@ function subscribeDB(){
 // ── PERSISTENT TASKS ──────────────────────
 let pendingTasks=[];
 
+// pending_tasks se guarda por tarea y por campo, para no pisar lo que cambió otro
+// dispositivo: byId.<id>.<campo> solo lo toca quien cambió ese campo. "tasks" es la
+// lista de siempre (la leen versiones anteriores); byId manda sobre ella.
 let _pendingLoaded=false,_pendingLoading=null;
+let _pendingSynced={}; // id -> tarea como está guardada, para saber qué cambió aquí
+
+function readPendingDoc(data){
+  const byId=new Map((data.tasks||[]).map(t=>[t.id,{...t}]));
+  Object.entries(data.byId||{}).forEach(([id,fields])=>byId.set(id,{...(byId.get(id)||{}),...fields,id}));
+  return [...byId.values()]
+    .map(t=>Object.fromEntries(Object.entries(t).filter(([,v])=>v!==null)))
+    .filter(t=>t.text);
+}
+
 function loadPendingTasks(){
   if(!db)return Promise.resolve();
   if(_pendingLoading)return _pendingLoading;
   _pendingLoading=(async()=>{
     try{
       const snap=await userCol().doc('pending_tasks').get();
-      const remote=snap.exists?(snap.data().tasks||[]).filter(t=>!t.deletedDate):null;
+      const remote=snap.exists?readPendingDoc(snap.data()).filter(t=>!t.deletedDate):null;
+      if(remote)_pendingSynced=Object.fromEntries(remote.map(t=>[t.id,{...t}]));
       if(!_pendingLoaded){
         // Juntar con lo agregado antes de que cargara
         const mine=new Set(pendingTasks.map(t=>t.id));
@@ -322,6 +336,7 @@ function loadPendingTasks(){
   return _pendingLoading;
 }
 
+let _pendingMirror=Promise.resolve();
 async function savePendingTasks(){
   if(!db)return;
   if(!pendingTasks){console.warn('savePendingTasks: skipped null data');return;}
@@ -329,8 +344,33 @@ async function savePendingTasks(){
     await loadPendingTasks();
     if(!_pendingLoaded){showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');return;}
   }
-  try{await userCol().doc('pending_tasks').set({tasks:pendingTasks});}
-  catch(e){console.error('Pending save:',e);}
+  const byId={},fields=[],before={};
+  pendingTasks.forEach(t=>{
+    const old=_pendingSynced[t.id]||{};
+    new Set([...Object.keys(t),...Object.keys(old)]).forEach(k=>{
+      if(t[k]===old[k])return;
+      (byId[t.id]||(byId[t.id]={}))[k]=t[k]===undefined?null:t[k];
+      fields.push('byId.'+t.id+'.'+k);
+      before[t.id]=_pendingSynced[t.id];
+    });
+  });
+  if(!fields.length)return;
+  Object.keys(byId).forEach(id=>{_pendingSynced[id]={...pendingTasks.find(t=>t.id===id)};});
+  const ref=userCol().doc('pending_tasks');
+  // 1) Solo mis cambios: va de inmediato (también sin internet)
+  const write=ref.set({byId},{mergeFields:fields}).catch(e=>{
+    console.error('Pending save:',e);
+    Object.entries(before).forEach(([id,old])=>{_pendingSynced[id]=old;}); // reintentar después
+  });
+  // 2) Rearmar la lista con lo guardado (no con mi memoria). Si no se puede leer, no se toca.
+  _pendingMirror=_pendingMirror.then(async()=>{
+    try{
+      const snap=await ref.get();
+      if(snap.exists)ref.set({tasks:readPendingDoc(snap.data())},{mergeFields:['tasks']}).catch(e=>console.error('Pending list:',e));
+    }catch(e){console.log('Pending list not refreshed');}
+  });
+  await _pendingMirror;
+  await write;
 }
 
 function addPendingTask(id, text, dateStr, cat=''){
