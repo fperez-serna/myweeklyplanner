@@ -270,9 +270,50 @@ function editGastoCat(span, idx){
   });
   span.replaceWith(sel);
   sel.focus();
+  const done=()=>{sel.onchange=sel.onblur=null;saveDB();renderGastos(di);};
   const save=()=>{
-    g.cat=sel.value;
-    saveDB();
+    const cat=sel.value;
+    if(cat===g.cat){sel.onchange=sel.onblur=null;renderGastos(di);return;}
+    if(cat===PAGO_CREDITO_CAT&&(budgetData.debts||[]).length){
+      sel.onchange=sel.onblur=null;
+      pickDebtFor(sel,g,di);
+      return;
+    }
+    if(g.cat===PAGO_CREDITO_CAT){
+      // Deja de ser abono: vuelve a la forma de pago de origen y sale del préstamo
+      if(g.cuentaOrigen||g.prestamoId)g.pagoCon=g.cuentaOrigen||'Efectivo';
+      delete g.cuentaOrigen;delete g.prestamoId;
+    }
+    g.cat=cat;
+    done();
+  };
+  sel.onchange=save;
+  sel.onblur=save;
+}
+
+// Cambiar a pago de crédito pide la deuda, igual que al agregarlo. Sin elegirla, no cambia nada.
+function pickDebtFor(catSel,g,di){
+  const sel=document.createElement('select');
+  sel.style.cssText=catSel.style.cssText;
+  const none=document.createElement('option');
+  none.value='';none.textContent='—';
+  sel.appendChild(none);
+  budgetData.debts.forEach(d=>{
+    const opt=document.createElement('option');
+    opt.value=d.nombre;opt.textContent=(d.tipo==='tarjeta'?'💳 ':'🏦 ')+d.nombre;
+    sel.appendChild(opt);
+  });
+  catSel.replaceWith(sel);
+  sel.focus();
+  const save=()=>{
+    sel.onchange=sel.onblur=null;
+    if(sel.value){
+      g.cuentaOrigen=['Efectivo','Débito','Transferencia'].includes(g.pagoCon)?g.pagoCon:'Efectivo';
+      g.cat=PAGO_CREDITO_CAT;g.pagoCon=sel.value;
+      delete g.prestamoId;
+      markLoanPayment(g);
+      saveDB();
+    }
     renderGastos(di);
   };
   sel.onchange=save;
