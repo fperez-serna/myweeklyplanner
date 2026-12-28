@@ -121,12 +121,49 @@ let _budgetLoadedKey=null;
 // para no pisar lo que el bot u otro dispositivo sumó mientras estaba abierto
 let _actualsBase={};
 let _budgetLoadSeq=0;
+// budget_config tal como se leyó o se mandó a guardar: sin cambios no se escribe.
+// Si vino de la copia local no se puede sobrescribir: el servidor puede tener uno más nuevo
+let _configBase='',_configFromCache=false,_budgetWatch=null;
 function budgetMonthKey(){return 'budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');}
 function budgetIsLoaded(){return _budgetLoadedKey===budgetMonthKey();}
 // Sin ingresos, sin deudas y sin ningún monto presupuestado = no vale como respaldo
 function budgetDebtForSave(d){
   // Copiar todos los campos; Firestore no acepta undefined
   return Object.fromEntries(Object.entries(d).filter(([,v])=>v!==undefined));
+}
+function budgetConfigForSave(){
+  return{
+    income:budgetData.income||[],
+    groups:(budgetData.groups||[]).map(g=>({
+      id:g.id,name:g.name,
+      subs:g.subs.map(s=>({id:s.id,name:s.name,presup:s.presup,rubro:s.rubro}))
+    })),
+    debts:(budgetData.debts||[]).map(budgetDebtForSave)
+  };
+}
+// Partidas sin id en la copia local: su id es provisional y el monto real no tendría dónde quedar
+function budgetUnsaved(){
+  return JSON.stringify(budgetConfigForSave())!==_configBase||
+    budgetData.groups.some(g=>g.subs.some(s=>s._sinId&&_actualsBase[g.id+'_'+s.id]!==(s.actual||0)));
+}
+// Se abrió con la copia local: cuando responda el servidor, volver a leer
+function watchCachedBudget(seq){
+  const stop=userCol().doc('budget_config').onSnapshot({includeMetadataChanges:true},snap=>{
+    if(snap.metadata?.fromCache)return;
+    stop();refreshCachedBudget(seq);
+  });
+  _budgetWatch=stop;
+}
+async function refreshCachedBudget(seq){
+  if(seq!==_budgetLoadSeq)return; // ya hay otra carga
+  // No repintar encima de algo que se está escribiendo o confirmando
+  const busy=document.getElementById('debt-modal')||document.getElementById('budget-confirm-overlay')||
+    [...document.querySelectorAll('#budget-modal input')].some(i=>i===document.activeElement||
+      (!i.classList.contains('ss-input')&&i.value!==i.defaultValue)); // los selectores ponen su valor por código
+  if(busy){setTimeout(()=>refreshCachedBudget(seq),1000);return;}
+  if(budgetUnsaved()){showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');return;}
+  await loadBudgetData();
+  repaint();
 }
 function budgetHasData(cfg){
   return !!cfg&&!!((cfg.income||[]).length||(cfg.debts||[]).length||
@@ -552,11 +589,13 @@ async function loadBudgetData(){
   let parallelDash=null;
   const seq=++_budgetLoadSeq;
   _budgetLoadedKey=null;
+  _budgetWatch?.();_budgetWatch=null;
   if(db&&currentUser){
     const monthKey=budgetMonthKey();
     try{
       const snap=await userCol().doc('budget_config').get();
       if(seq!==_budgetLoadSeq)return; // ya se pidió otra carga
+      const fromCache=!!snap.metadata?.fromCache;
       if(snap.exists){
         budgetData=snap.data();
         if(!budgetData.income)budgetData.income=[];
@@ -565,7 +604,8 @@ async function loadBudgetData(){
       } else {
         budgetData={income:[],groups:getDefaultGroups(),debts:[]};
       }
-      await ensureIds();
+      if(fromCache)budgetData.groups.forEach(g=>g.subs.forEach(s=>{if(!g.id||!s.id)s._sinId=true;}));
+      await ensureIds(fromCache);
       // Paralelizar: actuals mes actual + gastos dashboard
       flushWeekSaves(); // que entren los abonos recién escritos
       const [actualSnap,_pDash,loanSnap]=await Promise.all([
@@ -577,6 +617,8 @@ async function loadBudgetData(){
       loanPayments=loanSnap.exists?loanSnap.data():{};
       parallelDash=_pDash;
       _actualsBase={};
+      // El formato antiguo (gi_si) va por posición: solo se migra con datos del servidor
+      const migrate=!fromCache&&!actualSnap.metadata?.fromCache;
       if(actualSnap.exists){
         const monthActuals=actualSnap.data();
         budgetData.groups.forEach((g,gi)=>{
@@ -584,7 +626,10 @@ async function loadBudgetData(){
             const newKey=g.id+'_'+sub.id;
             const oldKey=gi+'_'+si;
             if(monthActuals[newKey]!==undefined)sub.actual=_actualsBase[newKey]=monthActuals[newKey];
-            else if(monthActuals[oldKey]!==undefined)sub.actual=monthActuals[oldKey];
+            else if(monthActuals[oldKey]!==undefined){
+              sub.actual=monthActuals[oldKey];
+              if(!migrate)_actualsBase[newKey]=sub.actual;
+            }
             else sub.actual=0;
           });
         });
@@ -597,7 +642,10 @@ async function loadBudgetData(){
         const k=g.id+'_'+sub.id;
         if(_actualsBase[k]===undefined&&!sub.actual)_actualsBase[k]=0;
       }));
+      _configBase=JSON.stringify(budgetConfigForSave());
+      _configFromCache=fromCache;
       _budgetLoadedKey=monthKey;
+      if(fromCache)watchCachedBudget(seq);
     }catch(e){
       console.error('Budget load:',e);
       if(seq!==_budgetLoadSeq)return;
@@ -618,7 +666,7 @@ async function loadBudgetData(){
   }
 }
 
-async function ensureIds(){
+async function ensureIds(fromCache){
   let changed=false;let t=Date.now();
   (budgetData.groups||[]).forEach(g=>{
     if(!g.id){g.id='grp_'+(t++);changed=true;}
@@ -629,17 +677,7 @@ async function ensureIds(){
   (budgetData.debts||[]).forEach(debt=>{
     if(!debt.id){debt.id='d_'+(t++);changed=true;}
   });
-  if(changed){
-    const config={
-      income:budgetData.income||[],
-      groups:budgetData.groups.map(g=>({
-        id:g.id,name:g.name,
-        subs:g.subs.map(s=>({id:s.id,name:s.name,presup:s.presup,rubro:s.rubro}))
-      })),
-      debts:(budgetData.debts||[]).map(budgetDebtForSave)
-    };
-    await userCol().doc('budget_config').set(config);
-  }
+  if(changed&&!fromCache)await userCol().doc('budget_config').set(budgetConfigForSave());
 }
 
 function getDefaultGroups(){
@@ -759,44 +797,49 @@ async function saveBudgetData(){
   }
   // Copiar todo antes de esperar: el mes puede cambiar mientras se guarda
   // Save base config (presup + rubro + income)
-  const config={
-    income:budgetData.income||[],
-    groups:budgetData.groups.map(g=>({
-      id:g.id,name:g.name,
-      subs:g.subs.map(sub=>({id:sub.id,name:sub.name,presup:sub.presup,rubro:sub.rubro}))
-    })),
-    debts:(budgetData.debts||[]).map(budgetDebtForSave)
-  };
+  const config=budgetConfigForSave();
+  const text=JSON.stringify(config),prevText=_configBase,seq=_budgetLoadSeq;
+  const changed=text!==prevText;
+  let blocked=changed&&_configFromCache;
+  const write=changed&&!_configFromCache;
   // Save actuals for this month separately
   const monthKey='budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');
   const actuals={};
   budgetData.groups.forEach((g)=>{
     g.subs.forEach((sub)=>{
       const k=g.id+'_'+sub.id,v=sub.actual||0;
-      if(_actualsBase[k]!==v)actuals[k]=v;
+      if(_actualsBase[k]===v)return;
+      if(sub._sinId&&_configFromCache)blocked=true;
+      else actuals[k]=v;
     });
   });
-  const base=_actualsBase;
+  if(blocked)showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');
+  // Se anota al mandar: sin señal la escritura no responde hasta reconectar
+  const base=_actualsBase,before={...base};
+  Object.assign(base,actuals);
+  if(write)_configBase=text;
   try{
-    // Save backup BEFORE overwriting (so we can restore if something goes wrong)
-    try{
-      const prev=await userCol().doc('budget_config').get();
-      if(prev.exists&&budgetHasData(prev.data())){
-        await userCol().doc('budget_config_backup').set({
-          ...prev.data(),
-          _backup_ts: Date.now()
-        });
-      }
-    }catch(e){console.warn('Backup failed (non-critical):',e);}
+    if(write){
+      // Save backup BEFORE overwriting (so we can restore if something goes wrong)
+      try{
+        const prev=await userCol().doc('budget_config').get();
+        if(prev.exists&&budgetHasData(prev.data())){
+          await userCol().doc('budget_config_backup').set({
+            ...prev.data(),
+            _backup_ts: Date.now()
+          });
+        }
+      }catch(e){console.warn('Backup failed (non-critical):',e);}
 
-    await userCol().doc('budget_config').set(config);
-    if(Object.keys(actuals).length){
-      await userCol().doc(monthKey).set(actuals,{merge:true});
-      Object.assign(base,actuals);
+      await userCol().doc('budget_config').set(config);
     }
-    return true;
+    if(Object.keys(actuals).length)await userCol().doc(monthKey).set(actuals,{merge:true});
+    return !blocked;
   }catch(e){
     console.error('Budget save:',e);
+    // No quedó guardado: volver a intentarlo la próxima vez
+    Object.keys(actuals).forEach(k=>{if(k in before)base[k]=before[k];else delete base[k];});
+    if(write&&seq===_budgetLoadSeq)_configBase=prevText;
     showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');
     return false;
   }
