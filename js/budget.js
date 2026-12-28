@@ -867,7 +867,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
   html+=`</div>
     <div class="budget-add-inc">
       <input class="budget-finput" type="text" placeholder="${es?'Descripción (ej. Nómina)':'Description (e.g. Salary)'}" id="budget-inc-desc"/>
-      <input class="budget-finput" type="number" placeholder="$0" id="budget-inc-amt" style="text-align:right;"/>
+      <input class="budget-finput" type="text" inputmode="decimal" placeholder="$0" id="budget-inc-amt" style="text-align:right;"/>
       <button class="budget-add-btn-sm" onclick="budgetAddIncome()">+</button>
     </div>
   </div>
@@ -950,8 +950,8 @@ function renderBudget(dashboardTotals,forceExpand=false){
     html+=`<div class="budget-add-sub" id="addsub-${gi}">
         <div></div>
         <input class="budget-sinput" type="text" placeholder="${es?'Nueva subcategoría...':'New subcategory...'}" id="bsub-name-${gi}"/>
-        <input class="budget-sinput" type="number" placeholder="$0" id="bsub-presup-${gi}" style="text-align:right;"/>
-        <input class="budget-sinput" type="number" placeholder="$0" id="bsub-actual-${gi}" style="text-align:right;"/>
+        <input class="budget-sinput" type="text" inputmode="decimal" placeholder="$0" id="bsub-presup-${gi}" style="text-align:right;"/>
+        <input class="budget-sinput" type="text" inputmode="decimal" placeholder="$0" id="bsub-actual-${gi}" style="text-align:right;"/>
         <div class="ss-budget-addrubro" data-gi="${gi}" data-val=""></div>
         <div></div>
         <button style="background:var(--mauve);color:#fff;border:none;border-radius:7px;cursor:pointer;font-size:14px;height:28px;width:28px;" onclick="budgetAddSub(${gi})">+</button>
@@ -1242,7 +1242,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       </div>`).join('')}
       <div style="display:grid;grid-template-columns:1fr 80px 80px 70px 24px;gap:4px;padding:6px 12px;background:var(--bg2);border-top:0.5px dashed var(--border);align-items:center;">
         <input id="ann-inc-name" placeholder="${es?'Concepto...':'Concept...'}" class="budget-sinput">
-        <input id="ann-inc-amt" type="number" placeholder="$0" class="budget-sinput" style="text-align:right;">
+        <input id="ann-inc-amt" type="text" inputmode="decimal" placeholder="$0" class="budget-sinput" style="text-align:right;">
         <div id="ann-inc-avg" style="font-size:11px;text-align:right;color:var(--text3);padding:4px 7px;">$0/mes</div>
         <select id="ann-inc-month" class="budget-sinput" style="padding:4px 6px;">
           ${(es?['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']:['January','February','March','April','May','June','July','August','September','October','November','December']).map(m=>`<option>${m}</option>`).join('')}
@@ -1273,7 +1273,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       </div>`).join('')}
       <div style="display:grid;grid-template-columns:1fr 80px 80px 70px 24px;gap:4px;padding:6px 12px;background:var(--bg2);border-top:0.5px dashed var(--border);align-items:center;">
         <input id="ann-exp-name" placeholder="${es?'Concepto...':'Concept...'}" class="budget-sinput">
-        <input id="ann-exp-amt" type="number" placeholder="$0" class="budget-sinput" style="text-align:right;">
+        <input id="ann-exp-amt" type="text" inputmode="decimal" placeholder="$0" class="budget-sinput" style="text-align:right;">
         <div id="ann-exp-avg" style="font-size:11px;text-align:right;color:var(--text3);padding:4px 7px;">$0/mes</div>
         <select id="ann-exp-month" class="budget-sinput" style="padding:4px 6px;">
           ${(es?['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']:['January','February','March','April','May','June','July','August','September','October','November','December']).map(m=>`<option>${m}</option>`).join('')}
@@ -1462,7 +1462,7 @@ async function budgetDelIncome(i){
 
 async function budgetAddIncome(){
   const desc=document.getElementById('budget-inc-desc')?.value.trim()||'';
-  const amt=parseFloat(document.getElementById('budget-inc-amt')?.value)||0;
+  const amt=parseMonto(document.getElementById('budget-inc-amt')?.value||'')||0;
   if(!desc||!amt){
     if(!desc)flashInvalid(document.getElementById('budget-inc-desc'));
     if(!amt)flashInvalid(document.getElementById('budget-inc-amt'));
@@ -1475,8 +1475,8 @@ async function budgetAddIncome(){
 
 async function budgetAddSub(gi){
   const name=document.getElementById(`bsub-name-${gi}`) ? document.getElementById(`bsub-name-${gi}`).value.trim() : '';
-  const presup=parseFloat(document.getElementById(`bsub-presup-${gi}`)?.value)||0;
-  const actual=parseFloat(document.getElementById(`bsub-actual-${gi}`)?.value)||0;
+  const presup=parseMonto(document.getElementById(`bsub-presup-${gi}`)?.value||'')||0;
+  const actual=parseMonto(document.getElementById(`bsub-actual-${gi}`)?.value||'')||0;
   // Read rubro from SmartSelect input (SS creates input with id=wrap_id+'_ss')
   const rubroSS=document.getElementById(`bsub-rubro-${gi}_ss`);
   const rubro=rubroSS?rubroSS.value.trim():'';
@@ -1647,7 +1647,7 @@ function debtRatePill(type){
 function debtCalcUpdate(){
   const tipo=(document.getElementById('d-tasa-tipo')||{}).value||'';
   const rateAnual=parseFloat((document.getElementById('d-tasa-input')||{}).value)||0;
-  const P=parseFloat((document.getElementById('d-saldo')||{}).value)||0;
+  const P=parseMonto((document.getElementById('d-saldo')||{}).value||'')||0;
   const n=parseInt((document.getElementById('d-meses')||{}).value)||0;
   const es=!isEn();
   const r=tipo==='mensual'?rateAnual/100:rateAnual/1200;
@@ -1743,11 +1743,11 @@ function budgetAddDebt(){
       </div>
       <div>
         <div class="debt-card-lbl">${es?'Saldo actual':'Current balance'}</div>
-        <input id="d-saldo" class="debt-sinput" type="number" placeholder="0" style="margin-top:3px;" oninput="const m=document.getElementById('d-calc-monto');if(m&&!m.dataset.manual)m.value=this.value;debtCalcUpdate();"/>
+        <input id="d-saldo" class="debt-sinput" type="text" inputmode="decimal" placeholder="0" style="margin-top:3px;" oninput="const m=document.getElementById('d-calc-monto');if(m&&!m.dataset.manual)m.value=this.value;debtCalcUpdate();"/>
       </div>
       <div>
         <div class="debt-card-lbl" id="d-original-lbl">${es?'Saldo original (total deuda)':'Original balance'}</div>
-        <input id="d-original" class="debt-sinput" type="number" placeholder="0" style="margin-top:3px;"/>
+        <input id="d-original" class="debt-sinput" type="text" inputmode="decimal" placeholder="0" style="margin-top:3px;"/>
       </div>
       <div>
         <div class="debt-card-lbl">${es?'Fecha límite de pago':'Payment due date'}</div>
@@ -1797,11 +1797,11 @@ function budgetEditDebt(di){
       </div>
       <div>
         <div class="debt-card-lbl">${es?'Saldo actual':'Current balance'}</div>
-        <input id="d-saldo" class="debt-sinput" type="number" value="${saldoActual}" style="margin-top:3px;" oninput="const m=document.getElementById('d-calc-monto');if(m&&!m.dataset.manual)m.value=this.value;debtCalcUpdate();"/>
+        <input id="d-saldo" class="debt-sinput" type="text" inputmode="decimal" value="${saldoActual}" style="margin-top:3px;" oninput="const m=document.getElementById('d-calc-monto');if(m&&!m.dataset.manual)m.value=this.value;debtCalcUpdate();"/>
       </div>
       <div>
         <div class="debt-card-lbl" id="d-original-lbl">${debt.tipo==='tarjeta'?(es?'Límite de crédito':'Credit limit'):(es?'Saldo original':'Original balance')}</div>
-        <input id="d-original" class="debt-sinput" type="number" value="${debt.totalOriginal||debt.saldo}" style="margin-top:3px;"/>
+        <input id="d-original" class="debt-sinput" type="text" inputmode="decimal" value="${debt.totalOriginal||debt.saldo}" style="margin-top:3px;"/>
       </div>
       <div>
         <div class="debt-card-lbl">${es?'Fecha límite de pago':'Payment due date'}</div>
@@ -1842,14 +1842,14 @@ async function budgetSaveDebt(di){
   }
   // Un préstamo ya liquidado con abonos se puede editar con saldo 0
   const liquidado=di>=0&&loanPaid(budgetData.debts[di])>0;
-  if(!saldoVal||(parseFloat(saldoVal)===0&&!liquidado)){
+  if(!saldoVal||(!parseMonto(saldoVal)&&!liquidado)){
     saldoEl.style.borderColor='#c0392b';
     saldoEl.style.background='rgba(192,57,43,0.06)';
     invalid=true;
   }
   if(invalid)return;
   const tipo=document.getElementById('d-tipo').value||'fijo';
-  const saldo=parseFloat(document.getElementById('d-saldo').value)||0;
+  const saldo=parseMonto(document.getElementById('d-saldo').value)||0;
   const tasaTipo=(document.getElementById('d-tasa-tipo')||{}).value||'';
   const tasaAnual=parseFloat((document.getElementById('d-tasa-anual')||{}).value)||0;
   const meses=parseInt((document.getElementById('d-meses')||{}).value)||0;
@@ -1857,7 +1857,7 @@ async function budgetSaveDebt(di){
     nombre,
     tipo,
     saldo,
-    totalOriginal:parseFloat(document.getElementById('d-original').value)||saldo,
+    totalOriginal:parseMonto(document.getElementById('d-original').value)||saldo,
     tasa:parseFloat((document.getElementById('d-tasa')||{}).value)||0,
     tasaTipo,tasaAnual,meses,
     fechaPago:document.getElementById('d-fecha').value.trim(),
@@ -1985,7 +1985,7 @@ async function annualAdd(type){
   const amtEl=document.getElementById('ann-'+type.slice(0,3)+'-amt');
   const monthEl=document.getElementById('ann-'+type.slice(0,3)+'-month');
   const name=nameEl?nameEl.value.trim():'';
-  const amt=parseFloat(amtEl?amtEl.value:0)||0;
+  const amt=parseMonto(amtEl?amtEl.value:'')||0;
   const month=monthEl?monthEl.value:'';
   if(!name||!amt){
     if(!name)flashInvalid(nameEl);
@@ -2039,11 +2039,11 @@ async function loadAnnualData(){
 document.addEventListener('input',e=>{
   if(e.target.id==='ann-inc-amt'){
     const avg=document.getElementById('ann-inc-avg');
-    if(avg){const v=parseFloat(e.target.value)||0;avg.textContent='$'+Math.round(v/12).toLocaleString()+'/mes';}
+    if(avg){const v=parseMonto(e.target.value)||0;avg.textContent='$'+Math.round(v/12).toLocaleString()+'/mes';}
   }
   if(e.target.id==='ann-exp-amt'){
     const avg=document.getElementById('ann-exp-avg');
-    if(avg){const v=parseFloat(e.target.value)||0;avg.textContent='$'+Math.round(v/12).toLocaleString()+'/mes';}
+    if(avg){const v=parseMonto(e.target.value)||0;avg.textContent='$'+Math.round(v/12).toLocaleString()+'/mes';}
   }
 });
 
