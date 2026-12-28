@@ -104,7 +104,62 @@ function buildOv(){
   });
 }
 
+// ── CAMBIO DE DÍA ──────────────────────────
+// La app puede quedar abierta de un día para otro: al volver, pasa a hoy
+let _keepDraftsUntil=0,_checkingDay=false;
+
+// Lo escrito y todavía sin agregar, para que sobreviva al redibujado
+function captureDrafts(){
+  const values=[...document.querySelectorAll('input[id],select[id],textarea[id]')]
+    .filter(e=>e.type!=='file'&&e.value!=='').map(e=>[e.id,e.value]);
+  return {values,focus:document.activeElement?.id||''};
+}
+function restoreDrafts(d){
+  d.values.forEach(([id,v])=>{
+    const e=document.getElementById(id);
+    if(!e||e.value===v)return;
+    e.value=v;
+    if(id==='gasto-cat')buildPagoSelect();
+  });
+  if(d.focus&&document.activeElement?.id!==d.focus)document.getElementById(d.focus)?.focus();
+}
+
+// Un renglón a medio editar (o un enfoque) se guarda al salir de él: esperar
+function editingInPlace(){
+  const e=document.activeElement;
+  if(!e)return false;
+  if(e.isContentEditable)return true;
+  return (e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&(!e.id||/^fi\d$/.test(e.id));
+}
+
+async function checkNewDay(){
+  const now=new Date();now.setHours(0,0,0,0);
+  if(_checkingDay||!currentUser||dk(now)===dk(today)||editingInPlace())return;
+  _checkingDay=true;
+  const before=new Date(today);
+  const follow=dk(activeDate)===dk(before); // si veo otro día a propósito, ahí me quedo
+  const dateInput=document.getElementById('ev-date');
+  try{
+    today.setTime(now.getTime());
+    _keepDraftsUntil=Date.now()+5000;
+    if(dateInput&&dateInput.value===dk(before))dateInput.value='';
+    if(calMonth===before.getMonth()&&calYear===before.getFullYear()){calMonth=now.getMonth();calYear=now.getFullYear();}
+    if(follow){
+      await calGoTo(now.getFullYear(),now.getMonth(),now.getDate());
+      if(dk(activeDate)!==dk(now))today.setTime(before.getTime()); // no cargó: reintentar luego
+    } else renderDay();
+    buildCalendar();
+    if(dateInput&&!dateInput.value)dateInput.value=dk(activeDate);
+  } finally {_checkingDay=false;}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkNewDay();});
+window.addEventListener('focus',()=>checkNewDay());
+window.addEventListener('pageshow',()=>checkNewDay());
+document.addEventListener('focusout',()=>setTimeout(checkNewDay,300));
+setInterval(checkNewDay,60*1000);
+
 function renderDay(){
+  const drafts=Date.now()<_keepDraftsUntil?captureDrafts():null;
   if(!_suppressSSReset) resetSmartSelects();
   _suppressSSReset=false;
   const di=dayIdx();
@@ -116,6 +171,7 @@ function renderDay(){
   if(setupCfg&&setupCfg.lang)updateGastosLang(setupCfg.lang);
   renderTasks(di);renderFocus(di);renderEvts(di);renderWo(di);updateProg(di);renderSh();renderGastos(di);
   initSmartSelects();
+  if(drafts)restoreDrafts(drafts);
 }
 
 function renderTasks(di){
