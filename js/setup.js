@@ -389,6 +389,8 @@ function editChip(type,i,el){
   const v=el.textContent.trim();
   const arr={workout:setupCfg.workouts,habito:setupCfg.habitos,shop:setupCfg.shopCats,gasto:setupCfg.gastoCats}[type];
   if(!arr)return;
+  // Una lista de compras no se quita dejando vacío el nombre (movería sus artículos): para eso está la ×
+  if(!v&&type==='shop'){el.textContent=arr[i];return;}
   if(!v){arr.splice(i,1);renderChips(type,arr);saveConfigToFirebase();return;}
   if(v!==arr[i]){arr[i]=v;saveConfigToFirebase();}
 }
