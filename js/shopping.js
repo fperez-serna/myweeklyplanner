@@ -231,6 +231,8 @@ function addGasto(){
     if(!monto||monto<=0)flashInvalid(montoEl);
     return;
   }
+  // Sin saber cuáles son las deudas no se puede ligar el abono
+  if(cat===PAGO_CREDITO_CAT&&!_debtsKnown){showToast('No pudimos cargar tus datos');return;}
   const di=dayIdx();
   if(!weekData.gastos)weekData.gastos={};
   if(!weekData.gastos[di])weekData.gastos[di]=[];

@@ -39,6 +39,7 @@ let _tourStep=0;
 
 function startTour(){
   if(localStorage.getItem('wp_tour_done'))return;
+  if(!dataReady())return; // arranca cuando ya se ven los datos
   const setup=document.getElementById('setup-screen');
   if(setup&&setup.style.display!=='none')return;
   // Con la pantalla de gasto rápido abierta el app aún no se ve: el recorrido

@@ -1,4 +1,292 @@
+// ── CARGA DEL APP ───────────────────────────
+// Cada dato se lee por separado y en paralelo: primero la copia local (si hay) y
+// luego la real. Si una lectura falla, las demás siguen y esa se reintenta sola.
+// Nada se da por cargado con la copia local: lo que se cambie mientras tanto se
+// junta con el dato real cuando llega.
+
+const clone=v=>v===undefined?v:JSON.parse(JSON.stringify(v));
+
+// Junta lo que cambió aquí (local respecto a base) con lo que hay guardado (remote)
+function merge3(base,local,remote){
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  if(same(local,base))return remote;
+  if(same(remote,base))return local;
+  const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
+  if(Array.isArray(local)||Array.isArray(remote)){
+    // Sin id, cada repetido cuenta aparte: dos gastos iguales son dos gastos
+    const keyed=list=>{
+      const seen={};
+      return new Map((list||[]).map(x=>{
+        if(x&&x.id!==undefined)return ['id:'+x.id,x];
+        const k=JSON.stringify(x);seen[k]=(seen[k]||0)+1;
+        return [k+'#'+seen[k],x];
+      }));
+    };
+    const before=keyed(base),mine=keyed(local),theirs=keyed(remote);
+    const out=[];
+    theirs.forEach((x,k)=>{
+      const old=before.get(k);
+      if(old===undefined){out.push(x);return;}
+      if(!mine.has(k))return; // se borró aquí
+      out.push(same(mine.get(k),old)?x:mine.get(k));
+    });
+    mine.forEach((x,k)=>{
+      if(theirs.has(k))return;
+      if(!before.has(k)||!same(before.get(k),x))out.push(x);
+    });
+    return out;
+  }
+  if(isObj(local)&&isObj(remote)){
+    const out={};
+    new Set([...Object.keys(remote),...Object.keys(local)]).forEach(k=>{
+      const v=merge3((base||{})[k],local[k],remote[k]);
+      if(v!==undefined)out[k]=v;
+    });
+    return out;
+  }
+  return local;
+}
+
+// Lectura de la copia local de este equipo (null si no hay)
+async function cachedDoc(id){
+  try{
+    const s=await userCol().doc(id).get({source:'cache'});
+    return s.exists?s.data():null;
+  }catch(e){return null;}
+}
+
+// Lecturas que arrancan mientras se revisa el acceso, para no sumar esperas
+const _prefetch=new Map();
+function prefetchDocs(){
+  [wid(),'pending_tasks','shopping','config'].forEach(id=>{
+    const p=userCol().doc(id).get();
+    p.catch(()=>{});
+    _prefetch.set(id,p);
+  });
+}
+function readDoc(id){
+  const p=_prefetch.get(id);
+  if(p){_prefetch.delete(id);return p;}
+  return userCol().doc(id).get();
+}
+
+// ── Pantalla ───────────────────────────────
+let _appOpen=false,_repaintPending=false;
+const _seen={};   // qué datos ya se ven (copia local o reales)
+
+function repaint(){
+  if(!_appOpen)return;
+  if(document.getElementById('quick-gasto-screen')?.style.display==='flex')refreshQuickGasto();
+  if(document.querySelector('.db').style.display==='none')return;
+  // Si se está editando un renglón, esperar a que salga de él
+  if(editingInPlace()){_repaintPending=true;return;}
+  _repaintPending=false;
+  _suppressSSReset=true;
+  _keepDraftsUntil=Math.max(_keepDraftsUntil,Date.now()+200);
+  renderDay();
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(_repaintPending)repaint();},0));
+
+function renderLoadStatus(){
+  const res=Object.values(RESOURCES);
+  const needed=['week','pending','shopping'];
+  const error=needed.some(n=>!_seen[n]&&RESOURCES[n].failed);
+  const loading=!error&&(!_seen.week||!_seen.pending);
+  let box=document.getElementById('load-status');
+  const hidden=!res.some(r=>r.started)&&!_checking
+    ||document.getElementById('quick-gasto-screen')?.style.display==='flex';
+  if(hidden||(!error&&!loading)){if(box)box.style.display='none';return;}
+  if(!box){
+    box=document.createElement('div');box.id='load-status';
+    box.style.cssText='position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:var(--brown);color:#fff;padding:8px 18px;border-radius:99px;font-size:13px;z-index:100000;display:flex;align-items:center;gap:10px;white-space:nowrap;';
+    const text=document.createElement('span');
+    const btn=document.createElement('button');
+    btn.textContent='Reintentar';
+    btn.style.cssText='background:none;border:1px solid #fff;color:#fff;border-radius:99px;padding:3px 10px;font-size:12px;cursor:pointer;';
+    btn.onclick=retryFailed;
+    box.append(text,btn);
+    document.body.appendChild(box);
+  }
+  box.style.display='flex';
+  box.firstChild.textContent=error?'No pudimos cargar tus datos':'Cargando…';
+  box.lastChild.style.display=error?'':'none';
+}
+
+let _checking=false;
+function showChecking(on){_checking=on;renderLoadStatus();}
+
+// ── Recursos ───────────────────────────────
+let _debtsKnown=false;
+let _weekPreview=new Map(); // semana -> {base, shown}: copia local en pantalla
+
+function previewWeek(key,data){
+  if(!data||_loadedWeek===key||_weekPreview.has(key)||_draftWeeks.has(key)||key!==wid())return;
+  weekData={tasks:[],focus:{},focusDone:{},focusDeleted:{},events:{},workout:{},...clone(data)};
+  _weekPreview.set(key,{base:clone(weekData),shown:weekData});
+  _seen.week=true;
+  repaint();afterData();
+}
+
+const RESOURCES={
+  week:{
+    preview:async()=>previewWeek(wid(),await cachedDoc(wid())),
+    load:async()=>{
+      const r=await loadWeek(wid());
+      if(!r.ok)throw new Error('week');
+      _seen.week=true;repaint();
+      return r.fromCache;
+    }},
+  pending:{
+    preview:async()=>{
+      const data=await cachedDoc('pending_tasks');
+      if(!data||_pendingLoaded)return;
+      applyRemotePending(data,false);
+      _seen.pending=true;repaint();afterData();
+    },
+    load:async()=>{
+      const r=await loadPendingTasks();
+      if(!r.ok)throw new Error('pending');
+      _seen.pending=true;repaint();
+      return r.fromCache;
+    }},
+  config:{
+    load:async()=>{
+      const r=await loadConfig();
+      repaint();
+      return r;
+    }},
+  debts:{
+    preview:async()=>adoptDebts(await cachedDoc('budget_config')),
+    load:async()=>{
+      const s=await userCol().doc('budget_config').get();
+      adoptDebts(s.exists?s.data():{});
+      return !!s.metadata?.fromCache;
+    }},
+  shopping:{
+    preview:async()=>{
+      if(previewShopping(await cachedDoc('shopping'))){_seen.shopping=true;repaint();}
+    },
+    load:async()=>{
+      await loadShoppingDB();
+      if(!_shoppingLoaded)throw new Error('shopping');
+      _seen.shopping=true;repaint();
+      return false;
+    }},
+  annual:{
+    load:async()=>{
+      await loadAnnualData();
+      if(!_annualLoaded)throw new Error('annual');
+      return false;
+    }},
+};
+
+// Tarjetas y préstamos: los necesitan gastos y gasto rápido
+function adoptDebts(data){
+  if(!data)return;
+  _debtsKnown=true;
+  if(!budgetIsLoaded())budgetData.debts=data.debts||[];
+  const sel=document.getElementById('gasto-pago'),cur=sel?.value;
+  buildPagoSelect();
+  if(sel&&cur&&[...sel.options].some(o=>o.value===cur))sel.value=cur;
+  if(typeof renderFinStats==='function')renderFinStats();
+  repaint();
+}
+
+const RETRY_WAIT=[2000,5000,10000,20000,30000];
+let _backupScheduled=false,_tourScheduled=false;
+
+async function runResource(name){
+  const r=RESOURCES[name];
+  if(r.running||r.ok)return;
+  clearTimeout(r.timer);
+  r.running=true;r.started=true;
+  renderLoadStatus();
+  try{
+    r.fromCache=await r.load();
+    r.ok=true;r.failed=false;
+  }catch(e){
+    console.warn('Load failed:',name,e);
+    r.failed=true;
+    const wait=RETRY_WAIT[Math.min(r.tries||0,RETRY_WAIT.length-1)];
+    r.tries=(r.tries||0)+1;
+    r.timer=setTimeout(()=>runResource(name),wait);
+  }
+  r.running=false;
+  afterData();
+}
+
+function retryFailed(){
+  Object.entries(RESOURCES).forEach(([name,r])=>{
+    if(r.started&&!r.ok){r.failed=false;runResource(name);}
+  });
+  renderLoadStatus();
+}
+window.addEventListener('online',retryFailed);
+
+function afterData(){
+  renderLoadStatus();
+  const res=Object.values(RESOURCES);
+  // El respaldo automático solo con todo leído del servidor
+  if(!_backupScheduled&&res.every(r=>r.ok&&!r.fromCache)){
+    _backupScheduled=true;
+    setTimeout(()=>autoBackup(),3000);
+  }
+  // El recorrido guiado no arranca antes de que haya datos
+  if(!_tourScheduled&&dataReady()){
+    _tourScheduled=true;
+    setTimeout(()=>startTour(),800);
+  }
+}
+function dataReady(){
+  return !!(_seen.week&&_seen.pending&&(_configLoaded||localStorage.getItem('wp_config')));
+}
+
+function startLoading(){
+  _appOpen=true;
+  Object.entries(RESOURCES).forEach(([name,r])=>{
+    r.started=true;
+    if(r.preview)r.preview().catch(e=>console.warn('Preview:',name,e));
+    runResource(name);
+  });
+  subscribeDB();
+  subscribePendingDB();
+  subscribeShoppingDB();
+  subscribeConfig();
+}
+
+// Al regresar al app: pendientes al día y reintentar lo que falte
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!_appOpen)return;
+  retryFailed();
+  if(RESOURCES.pending.ok)loadPendingTasks().then(r=>{if(r.changed)repaint();});
+});
+
 // ── QUICK GASTO WIDGET ─────────────────────
+// Gasto rápido es para cuando se abre el app, no al recargar
+const _isReload=(()=>{
+  const reload=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
+  const again=sessionStorage.getItem('wp_opened')==='1';
+  sessionStorage.setItem('wp_opened','1');
+  return reload||again;
+})();
+
+// Volver a pintar categorías y tarjetas sin borrar lo que ya se eligió o escribió
+function refreshQuickGasto(){
+  const ids=['qg-cat','qg-pago','qg-desde','qg-cat-new'];
+  const before=ids.map(id=>document.getElementById(id)?.value);
+  const newShown=document.getElementById('qg-cat-new')?.style.display;
+  const restore=i=>{
+    const e=document.getElementById(ids[i]);
+    if(e&&before[i]&&(!e.options||[...e.options].some(o=>o.value===before[i])))e.value=before[i];
+  };
+  fillQuickGasto();
+  restore(0);
+  qgUpdatePagoSel();
+  restore(1);restore(2);
+  if(newShown&&newShown!=='none'){const e=document.getElementById('qg-cat-new');e.style.display=newShown;restore(3);}
+  qgUpdateTotal();
+}
+
 let _weatherInterval=null;
 function launchFullApp(){
   document.querySelector('.db').style.display='';
@@ -20,7 +308,18 @@ function showQuickGasto(){
   if(!screen)return launchFullApp();
   screen.style.display='flex';
   if(typeof lucide!=='undefined')lucide.createIcons();
+  const never=document.getElementById('qg-never');
+  if(never)never.onchange=()=>{
+    if(never.checked)localStorage.setItem('wp_never_quick_gasto','1');
+    else localStorage.removeItem('wp_never_quick_gasto');
+  };
+  fillQuickGasto();
+  qgUpdatePagoSel();
+  qgUpdateTotal();
+  setTimeout(()=>document.getElementById('qg-desc')?.focus(),300);
+}
 
+function fillQuickGasto(){
   const es=!isEn();
   const b=id=>document.getElementById(id);
   if(b('qg-title'))b('qg-title').textContent=es?'Agregar gasto':'Add expense';
@@ -40,10 +339,6 @@ function showQuickGasto(){
   }
   const newCatEl=b('qg-cat-new');
   if(newCatEl){newCatEl.style.display='none';newCatEl.value='';}
-
-  qgUpdatePagoSel();
-  qgUpdateTotal();
-  setTimeout(()=>b('qg-desc')?.focus(),300);
 }
 
 function qgUpdatePagoSel(){
@@ -109,6 +404,7 @@ function quickGastoAdd(){
     if(!desc)document.getElementById('qg-desc')?.focus();
     return;
   }
+  if(cat===PAGO_CREDITO_CAT&&!_debtsKnown){showToast('No pudimos cargar tus datos');return;}
   const di=dayIdx();
   if(!weekData.gastos)weekData.gastos={};
   if(!weekData.gastos[di])weekData.gastos[di]=[];
@@ -236,6 +532,10 @@ async function signOut(){
       localStorage.setItem('wp_uid',user.uid);
       currentUser=user;
 
+      // Las lecturas principales arrancan ya, mientras se revisa el acceso
+      showChecking(true);
+      prefetchDocs();
+
       // Check if user has paid access
       try{
         const checkFn=window.fbFunctions||firebase.app().functions('us-central1');
@@ -245,6 +545,7 @@ async function signOut(){
           // No access - show payment screen
           document.getElementById('login-screen').style.display='none';
           document.querySelector('.db').style.display='none';
+          showChecking(false);
           showPaymentWall(result.data.expired);
           return;
         }
@@ -254,56 +555,33 @@ async function signOut(){
         if(e.code&&blocked.includes(e.code)){
           document.getElementById('login-screen').style.display='none';
           document.querySelector('.db').style.display='none';
+          showChecking(false);
           showPaymentWall(false);
           return;
         }
         console.warn('Access check failed (network/functions issue), allowing:', e);
       }
 
+      showChecking(false);
       document.getElementById('login-screen').style.display='none';
+
+      // Configuración guardada en este equipo (instantánea)
+      const savedCfg=localStorage.getItem('wp_config');
+      let local=null;
+      if(savedCfg){try{local=JSON.parse(savedCfg);setupCfg={...setupCfg,...local,gastoCats:local.gastoCats&&local.gastoCats.length?local.gastoCats:[],shopCats:local.shopCats&&local.shopCats.length?local.shopCats:[...DEFAULT_SHOP],workouts:local.workouts&&local.workouts.length?local.workouts:[...DEFAULT_WORKOUTS],habitos:local.habitos&&local.habitos.length?local.habitos:[...DEFAULT_HABITOS]};}catch(e){local=null;}}
 
       const isMobile=window.innerWidth<=768;
       const neverShow=localStorage.getItem('wp_never_quick_gasto')==='1';
       const quickGastoEnabled=setupCfg.features?.quickGasto!==false;
 
-      const isFirstTime=!localStorage.getItem('wp_config');
-      if(isMobile&&quickGastoEnabled&&!neverShow&&!isFirstTime){
-        // Leer config del localStorage (instantáneo, mismo dispositivo) —
-        // misma lógica de fallback que initApp() para arrays vacíos.
-        const savedCfg=localStorage.getItem('wp_config');
-        if(savedCfg){try{const cfg=JSON.parse(savedCfg);setupCfg={...setupCfg,...cfg,gastoCats:cfg.gastoCats&&cfg.gastoCats.length?cfg.gastoCats:[],shopCats:cfg.shopCats&&cfg.shopCats.length?cfg.shopCats:[...DEFAULT_SHOP],workouts:cfg.workouts&&cfg.workouts.length?cfg.workouts:[...DEFAULT_WORKOUTS],habitos:cfg.habitos&&cfg.habitos.length?cfg.habitos:[...DEFAULT_HABITOS]};}catch(e){}}
-        // Pre-cargar tarjetas de crédito desde Firebase (una lectura rápida)
-        try{
-          const budSnap=await userCol().doc('budget_config').get();
-          if(budSnap.exists&&budSnap.data().debts)budgetData.debts=budSnap.data().debts;
-        }catch(e){}
+      if(isMobile&&quickGastoEnabled&&!neverShow&&!_isReload&&local){
         showQuickGasto();
       } else {
         launchFullApp();
       }
 
-      // Cargar Firebase en background sin bloquear la UI
       document.getElementById('ev-date').value=dk(today);
-      try{
-        await loadDB();
-        await loadPendingTasks();
-        await loadShoppingDB();
-        renderSh();
-        await loadAnnualData();
-        loadBudgetDebts();
-        applyConfig(setupCfg);
-        applyLang(setupCfg.lang||'es');
-        subscribeDB();
-        setTimeout(()=>autoBackup(),3000);
-        subscribeShoppingDB();
-        subscribeConfig();
-        setTimeout(()=>startTour(),800);
-        // Refrescar quick gasto si está abierto (asegura categorías actualizadas)
-        const qgEl=document.getElementById('quick-gasto-screen');
-        if(qgEl&&qgEl.style.display==='flex')showQuickGasto();
-      }catch(e){
-        console.warn('Firebase error:',e);
-      }
+      startLoading();
       fetchGCal();
       initGCal();
     } else {

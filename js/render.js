@@ -290,6 +290,10 @@ function toggleTask(el){
   const t=(weekData.tasks||[]).find(t=>t.id===id);
   // Also check pendingTasks
   const pt=pendingTasks.find(p=>p.id===id);
+  if(t&&t.doneOnDay!==undefined&&!pt&&!_pendingLoaded){
+    // Desmarcar antes de que carguen los pendientes: anotarlo para cuando lleguen
+    Object.assign(pendingEntry(id),{done:false,doneDate:undefined});
+  }
   if(t&&doneInLaterWeek(t,pt,dk(weekDays[6]))){
     // Se completó en otra semana: desmarcar la regresa a pendiente en las dos
     pt.done=false;delete pt.doneDate;savePendingTasks();
@@ -297,9 +301,9 @@ function toggleTask(el){
     if(t.doneOnDay!==undefined){
       delete t.doneOnDay;
       // Restore to pending if undone
-      if(pt===undefined){
+      if(pt===undefined&&_pendingLoaded){
         addPendingTask(id,t.text,dk(weekDays[t.addedOnDay]||activeDate),t.cat||'');
-      }else if(pt.done){
+      }else if(pt?.done){
         pt.done=false;
         delete pt.doneDate;
         savePendingTasks();
@@ -328,6 +332,7 @@ function updateTaskText(el){
   if(!newText)return;
   if(t){
     t.text=newText;saveDB();
+    const pt=pendingEntry(id);
     if(pt){pt.text=newText;savePendingTasks();}
   } else if(pt&&pt.text!==newText){
     // Arrastrada de otra semana: vive en pendientes. textEdited hace que

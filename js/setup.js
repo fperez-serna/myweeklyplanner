@@ -345,6 +345,7 @@ function renderChips(type,arr){
 }
 
 function addChip(type){
+  if(!configReady())return;
   const inputId={workout:'wo-custom',habito:'ha-custom',shop:'shop-custom',gasto:'gasto-custom'}[type];
   const arr={workout:setupCfg.workouts,habito:setupCfg.habitos,shop:setupCfg.shopCats,gasto:setupCfg.gastoCats}[type];
   const inp=document.getElementById(inputId);
@@ -358,6 +359,7 @@ function addChip(type){
 
 function saveConfigToFirebase(){
   if(db&&currentUser){
+    if(!configReady())return;
     if(!setupCfg||Object.keys(setupCfg).length===0){console.warn('saveConfig: skipped empty');return;}
     // No guardar si los arrays de categorías están vacíos — sobreescribirían las del usuario en Firebase.
     if(!setupCfg.gastoCats||!setupCfg.gastoCats.length){console.warn('saveConfig: skipped, gastoCats empty');return;}
@@ -369,6 +371,7 @@ function saveConfigToFirebase(){
 }
 
 function removeChip(type,i){
+  if(!configReady())return;
   const arr={workout:setupCfg.workouts,habito:setupCfg.habitos,shop:setupCfg.shopCats,gasto:setupCfg.gastoCats}[type];
   if(type==='shop'){
     const name=arr[i];
@@ -386,6 +389,7 @@ function removeChip(type,i){
   if(type==='shop')renderSh();
 }
 function editChip(type,i,el){
+  if(!configReady()){renderChips(type,{workout:setupCfg.workouts,habito:setupCfg.habitos,shop:setupCfg.shopCats,gasto:setupCfg.gastoCats}[type]);return;}
   const v=el.textContent.trim();
   const arr={workout:setupCfg.workouts,habito:setupCfg.habitos,shop:setupCfg.shopCats,gasto:setupCfg.gastoCats}[type];
   if(!arr)return;
@@ -570,6 +574,7 @@ function updateFavicon(b64){
 }
 
 function saveSetup(){
+  if(db&&currentUser&&!configReady())return; // la pantalla queda abierta, sin perder nada
   setupCfg.name=document.getElementById('cfg-name').value.trim()||'';
   setupCfg.lang=selectedLang;
   setupCfg.currency=document.getElementById('cfg-currency').value;

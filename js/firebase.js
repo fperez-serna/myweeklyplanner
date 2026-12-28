@@ -73,20 +73,30 @@ function adoptWeek(key,remote){
   const draft=_draftWeeks.get(key);
   _draftWeeks.delete(key);
   const current=key===wid();
-  const merged=mergeWeek(remote,draft||(current?weekData:null));
+  const preview=_weekPreview.get(key);
+  _weekPreview.delete(key);
+  let merged;
+  if(preview){
+    // Había una copia local en pantalla: aplicar al dato real solo lo que se cambió sobre ella
+    merged=merge3(preview.base,draft||preview.shown,remote||{});
+    merged={tasks:[],focus:{},focusDone:{},focusDeleted:{},events:{},workout:{},...merged};
+  } else merged=mergeWeek(remote,draft||(current?weekData:null));
   if(current){weekData=merged;_loadedWeek=key;}
   if(draft){_weekSaves.set(key,{data:merged});writeWeek(key);}
 }
 
+// Devuelve {ok, fromCache}
 function loadWeek(key){
   if(_weekLoading.has(key))return _weekLoading.get(key);
   const load=(async()=>{
     try{
-      const snap=await userCol().doc(key).get();
+      const snap=await readDoc(key);
       if(_loadedWeek!==key||_draftWeeks.has(key))adoptWeek(key,snap.exists?snap.data():null);
+      return {ok:true,fromCache:!!snap.metadata?.fromCache};
     }catch(e){
       console.error('Week load:',e);
       if(_draftWeeks.has(key))showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');
+      return {ok:false};
     }finally{_weekLoading.delete(key);}
   })();
   _weekLoading.set(key,load);
@@ -154,6 +164,16 @@ async function saveShoppingDB(){
   finally{setTimeout(()=>{_shSaving=false;},1500);}
 }
 
+let _shoppingBase=null; // copia local en pantalla, mientras llega la lista real
+function previewShopping(data){
+  if(_shoppingLoaded||_shoppingBase||!data?.cats)return false;
+  if(Object.values(shoppingItems).some(v=>v&&v.length))return false;
+  shoppingItems=clone(data.cats);
+  const cats=(setupCfg.shopCats&&setupCfg.shopCats.length)?setupCfg.shopCats:DEFAULT_SHOP;
+  cats.forEach((_,i)=>{if(!shoppingItems['cat'+i])shoppingItems['cat'+i]=[];});
+  _shoppingBase=clone(shoppingItems);
+  return true;
+}
 function adoptShopping(data){
   const cats=(setupCfg.shopCats&&setupCfg.shopCats.length)?setupCfg.shopCats:DEFAULT_SHOP;
   // Primera carga: apartar lo escrito antes, para juntarlo al final
@@ -182,9 +202,13 @@ function adoptShopping(data){
     }
     localStorage.setItem('fp_last_shopping_week',thisWeek);
   }
-  if(mine)Object.entries(mine).forEach(([k,items])=>{
-    if(items&&items.length)shoppingItems[k]=[...(shoppingItems[k]||[]),...items];
-  });
+  if(mine){
+    if(_shoppingBase)shoppingItems=merge3(_shoppingBase,mine,shoppingItems);
+    else Object.entries(mine).forEach(([k,items])=>{
+      if(items&&items.length)shoppingItems[k]=[...(shoppingItems[k]||[]),...items];
+    });
+  }
+  _shoppingBase=null;
   _shoppingLoaded=true;
 }
 
@@ -195,7 +219,7 @@ function loadShoppingDB(){
   if(_shoppingLoading)return _shoppingLoading;
   _shoppingLoading=(async()=>{
     try{
-      const snap=await userCol().doc('shopping').get();
+      const snap=await readDoc('shopping');
       adoptShopping(snap.exists?snap.data():null);
     }catch(e){console.log('Shopping load:',e);}
     finally{_shoppingLoading=null;}
@@ -215,10 +239,13 @@ function subscribeShoppingDB(){
       if(snap.exists){
         const data=snap.data();
         if(!_shoppingLoaded){
-          const pending=Object.values(shoppingItems).some(v=>v&&v.length);
+          // La copia local solo se muestra: no cuenta como cargada
+          if(snap.metadata?.fromCache){if(previewShopping(data))renderSh();return;}
+          const pending=!_shoppingBase&&Object.values(shoppingItems).some(v=>v&&v.length);
+          const edited=_shoppingBase&&JSON.stringify(_shoppingBase)!==JSON.stringify(shoppingItems);
           adoptShopping(data);
           renderSh();
-          if(pending)saveShoppingDB();
+          if(pending||edited)saveShoppingDB();
           return;
         }
         const oldMap={super:'cat0',casa:'cat1',pers:'cat2',mama:'cat3',neg:'cat4',supermercado:'cat0'};
@@ -232,58 +259,83 @@ function subscribeShoppingDB(){
 }
 
 let unsubConfig=null;
+// Hasta leer la configuración real no se guarda encima: podrían ser valores de fábrica
+let _configLoaded=false;
+function configReady(){
+  if(_configLoaded)return true;
+  showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');
+  return false;
+}
+
+function applyRemoteConfig(remoteCfg){
+  // Para arrays de categorías: gana el config más reciente (_savedAt).
+  // Si el local nunca fue guardado explícitamente (_savedAt=0), el remoto siempre gana
+  // (primer uso del dispositivo o migración). Si el local es más reciente, local gana.
+  // Esto permite sync entre dispositivos Y protege ediciones locales recientes.
+  const _lt=setupCfg._savedAt||0;
+  const _rt=remoteCfg._savedAt||0;
+  const _remoteWins=!_lt||_rt>_lt;
+  const _pick=(rem,loc)=>_remoteWins?((rem&&rem.length)?rem:(loc&&loc.length)?loc:[]):((loc&&loc.length)?loc:(rem&&rem.length)?rem:[]);
+  setupCfg={
+    ...setupCfg,
+    ...remoteCfg,
+    _savedAt:Math.max(_lt,_rt),
+    gastoCats:_pick(remoteCfg.gastoCats,setupCfg.gastoCats),
+    shopCats:_pick(remoteCfg.shopCats,setupCfg.shopCats),
+    workouts:_pick(remoteCfg.workouts,setupCfg.workouts),
+    habitos:_pick(remoteCfg.habitos,setupCfg.habitos),
+  };
+  localStorage.setItem('wp_config',JSON.stringify(setupCfg));
+  applyConfig(setupCfg);
+  // Hide welcome banner if it was shown (e.g. incognito with no localStorage)
+  const wb=document.getElementById('welcome-banner');
+  if(wb&&wb.style.display!=='none')wb.style.display='none';
+  // Refrescar el SmartSelect de gasto-cat — applyConfig actualiza el <select> subyacente
+  // pero el overlay SmartSelect queda con opciones viejas hasta el siguiente renderDay.
+  const gcSS=document.getElementById('gasto-cat_ss');
+  if(gcSS){
+    gcSS.remove();
+    const gcSel=document.getElementById('gasto-cat');
+    if(gcSel)delete gcSel.dataset.ssReplaced;
+    if(typeof initSmartSelects==='function')initSmartSelects();
+  }
+  const setupOpen=document.getElementById('setup-screen')?.style.display!=='none';
+  if(setupOpen)initSetupChips();
+  const qgOpen=document.getElementById('quick-gasto-screen')?.style.display==='flex';
+  if(qgOpen)refreshQuickGasto();
+}
+
+function showNewUserSetup(){
+  if(localStorage.getItem('wp_config'))return;
+  if(typeof initSetupChips==='function')initSetupChips();
+  const ss=document.getElementById('setup-screen');
+  if(ss)ss.style.display='block';
+  const wb=document.getElementById('welcome-banner');
+  if(wb)wb.style.display='block';
+}
+
+async function loadConfig(){
+  const snap=await readDoc('config');
+  const fromCache=!!snap.metadata?.fromCache;
+  if(snap.exists&&snap.data().cfg)applyRemoteConfig(snap.data().cfg);
+  _configLoaded=true;
+  if(!snap.exists&&!fromCache)showNewUserSetup();
+  return fromCache;
+}
 
 function subscribeConfig(){
   if(unsubConfig)unsubConfig();
   if(!db)return;
   unsubConfig=userCol().doc('config').onSnapshot(snap=>{
     try{
+      const fromCache=!!snap.metadata?.fromCache;
       if(snap.exists){
-        const remoteCfg=snap.data().cfg;
-        if(remoteCfg){
-          // Para arrays de categorías: gana el config más reciente (_savedAt).
-          // Si el local nunca fue guardado explícitamente (_savedAt=0), el remoto siempre gana
-          // (primer uso del dispositivo o migración). Si el local es más reciente, local gana.
-          // Esto permite sync entre dispositivos Y protege ediciones locales recientes.
-          const _lt=setupCfg._savedAt||0;
-          const _rt=remoteCfg._savedAt||0;
-          const _remoteWins=!_lt||_rt>_lt;
-          const _pick=(rem,loc)=>_remoteWins?((rem&&rem.length)?rem:(loc&&loc.length)?loc:[]):((loc&&loc.length)?loc:(rem&&rem.length)?rem:[]);
-          setupCfg={
-            ...setupCfg,
-            ...remoteCfg,
-            _savedAt:Math.max(_lt,_rt),
-            gastoCats:_pick(remoteCfg.gastoCats,setupCfg.gastoCats),
-            shopCats:_pick(remoteCfg.shopCats,setupCfg.shopCats),
-            workouts:_pick(remoteCfg.workouts,setupCfg.workouts),
-            habitos:_pick(remoteCfg.habitos,setupCfg.habitos),
-          };
-          localStorage.setItem('wp_config',JSON.stringify(setupCfg));
-          applyConfig(setupCfg);
-          // Hide welcome banner if it was shown (e.g. incognito with no localStorage)
-          const wb=document.getElementById('welcome-banner');
-          if(wb&&wb.style.display!=='none')wb.style.display='none';
-          // Refrescar el SmartSelect de gasto-cat — applyConfig actualiza el <select> subyacente
-          // pero el overlay SmartSelect queda con opciones viejas hasta el siguiente renderDay.
-          const gcSS=document.getElementById('gasto-cat_ss');
-          if(gcSS){
-            gcSS.remove();
-            const gcSel=document.getElementById('gasto-cat');
-            if(gcSel)delete gcSel.dataset.ssReplaced;
-            if(typeof initSmartSelects==='function')initSmartSelects();
-          }
-          const setupOpen=document.getElementById('setup-screen')?.style.display!=='none';
-          if(setupOpen)initSetupChips();
-          const qgOpen=document.getElementById('quick-gasto-screen')?.style.display==='flex';
-          if(qgOpen&&typeof showQuickGasto==='function')showQuickGasto();
-        }
-      } else if(!localStorage.getItem('wp_config')){
-        // Firebase also has no config → truly new user → show setup
-        if(typeof initSetupChips==='function')initSetupChips();
-        const ss=document.getElementById('setup-screen');
-        if(ss)ss.style.display='block';
-        const wb=document.getElementById('welcome-banner');
-        if(wb)wb.style.display='block';
+        if(snap.data().cfg)applyRemoteConfig(snap.data().cfg);
+        if(!fromCache)_configLoaded=true;
+      } else if(!fromCache){
+        // Firebase tampoco tiene configuración: usuario nuevo
+        _configLoaded=true;
+        showNewUserSetup();
       }
     }catch(e){console.error('subscribeConfig handler error:',e);}
   });
@@ -296,9 +348,11 @@ function subscribeDB(){
     try{
       if(snap.exists){
         const key=wid();
+        if(_loadedWeek!==key&&snap.metadata?.fromCache){previewWeek(key,snap.data());return;}
         if(_loadedWeek===key)weekData=snap.data();
         else adoptWeek(key,snap.data());
-        renderDay();
+        _seen.week=true;
+        if(_appOpen)repaint();else renderDay();
         if(typeof renderCalStats==='function') renderCalStats();
       }
     }catch(e){console.error('onSnapshot week handler error:',e);}
@@ -322,24 +376,76 @@ function readPendingDoc(data){
     .filter(t=>t.text);
 }
 
+// Poner al día la lista sin perder lo que aquí todavía no se guarda.
+// server=false: es la copia local (no cuenta como cargada). Devuelve si cambió algo.
+function applyRemotePending(data,server){
+  const remote=data?readPendingDoc(data).filter(t=>!t.deletedDate):[];
+  const before=JSON.stringify(pendingTasks);
+  const mine=new Map(pendingTasks.map(t=>[t.id,t]));
+  const out=remote.map(r=>{
+    const m=mine.get(r.id);
+    if(!m)return {...r};
+    const old=_pendingSynced[r.id]||{},changed={};
+    Object.keys(m).forEach(k=>{if(k!=='_stub'&&m[k]!==old[k])changed[k]=m[k];});
+    return {...r,...changed};
+  });
+  const ids=new Set(remote.map(t=>t.id));
+  pendingTasks.forEach(m=>{
+    if(ids.has(m.id))return;
+    const old=_pendingSynced[m.id];
+    if(!old){if(!(server&&m._stub))out.push(m);return;} // nueva aquí, sin guardar
+    if(Object.keys(m).some(k=>m[k]!==old[k]))out.push(m); // cambiada aquí, sin guardar
+  });
+  pendingTasks=out;
+  _pendingSynced=Object.fromEntries(remote.map(t=>[t.id,{...t}]));
+  return JSON.stringify(pendingTasks)!==before;
+}
+function pendingUnsaved(){
+  return pendingTasks.some(t=>Object.keys(t).some(k=>t[k]!==(_pendingSynced[t.id]||{})[k]));
+}
+// Se cambió una tarea antes de que cargaran los pendientes: anotar el cambio
+function pendingEntry(id){
+  let t=pendingTasks.find(p=>p.id===id);
+  if(!t&&!_pendingLoaded){t={id,_stub:true};pendingTasks.push(t);}
+  return t;
+}
+
+// Devuelve {ok, fromCache, changed}
 function loadPendingTasks(){
-  if(!db)return Promise.resolve();
+  if(!db)return Promise.resolve({ok:false});
   if(_pendingLoading)return _pendingLoading;
   _pendingLoading=(async()=>{
     try{
-      const snap=await userCol().doc('pending_tasks').get();
-      const remote=snap.exists?readPendingDoc(snap.data()).filter(t=>!t.deletedDate):null;
-      if(remote)_pendingSynced=Object.fromEntries(remote.map(t=>[t.id,{...t}]));
-      if(!_pendingLoaded){
-        // Juntar con lo agregado antes de que cargara
-        const mine=new Set(pendingTasks.map(t=>t.id));
-        pendingTasks=[...(remote||[]).filter(t=>!mine.has(t.id)),...pendingTasks];
-        _pendingLoaded=true;
-      } else if(remote)pendingTasks=remote;
-    }catch(e){console.log('No pending tasks');}
+      const snap=await readDoc('pending_tasks');
+      const changed=applyRemotePending(snap.exists?snap.data():null,true);
+      _pendingLoaded=true;
+      if(pendingUnsaved())setTimeout(savePendingTasks,0);
+      return {ok:true,fromCache:!!snap.metadata?.fromCache,changed};
+    }catch(e){console.log('No pending tasks');return {ok:false};}
     finally{_pendingLoading=null;}
   })();
   return _pendingLoading;
+}
+
+// Cambios hechos en otro dispositivo, sin recargar
+let _unsubPending=null;
+function subscribePendingDB(){
+  if(_unsubPending)_unsubPending();
+  if(!db)return;
+  _unsubPending=userCol().doc('pending_tasks').onSnapshot(snap=>{
+    try{
+      const fromCache=!!snap.metadata?.fromCache;
+      if(!snap.exists||(fromCache&&_pendingLoaded))return;
+      const changed=applyRemotePending(snap.data(),!fromCache);
+      if(!fromCache){
+        _pendingLoaded=true;
+        if(pendingUnsaved())savePendingTasks();
+      }
+      _seen.pending=true;
+      if(changed)repaint();
+      afterData();
+    }catch(e){console.error('pending snapshot error:',e);}
+  });
 }
 
 let _pendingMirror=Promise.resolve();
@@ -388,7 +494,7 @@ function addPendingTask(id, text, dateStr, cat=''){
 }
 
 function resolvePendingTask(id, deleted=false){
-  const pt=pendingTasks.find(t=>t.id===id);
+  const pt=pendingEntry(id);
   if(pt){
     if(deleted){
       pt.deleted=true;
