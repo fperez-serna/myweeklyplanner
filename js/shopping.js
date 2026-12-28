@@ -372,12 +372,12 @@ async function calGoTo(y,m,d){
   flushWeekSaves(); // que lo pendiente entre antes de volver a leer
   // Cargar primero y cambiar de semana después: así lo que se escriba
   // mientras carga se queda en la semana que se está viendo
-  let data={tasks:[],focus:{},focusDone:{},focusDeleted:{},events:{},workout:{},gastos:{}};
+  let found=null;
   try{
     if(db){
       if(!sameWeek){
         const snap=await userCol().doc(key).get();
-        if(snap.exists)data=snap.data();
+        if(snap.exists)found=snap.data();
       }
       await loadPendingTasks();
     }
@@ -385,7 +385,12 @@ async function calGoTo(y,m,d){
   if(seq!==_calGoSeq)return; // se eligió otra fecha mientras cargaba
   activeDate=date;
   weekDays=days;
-  if(!sameWeek)weekData=data;
+  if(!sameWeek){
+    // Juntar con lo que hubiera quedado sin guardar de esa semana
+    weekData={tasks:[],focus:{},focusDone:{},focusDeleted:{},events:{},workout:{},gastos:{}};
+    _loadedWeek=null;
+    adoptWeek(key,found);
+  }
   if(document.getElementById('ev-date'))document.getElementById('ev-date').value=dk(activeDate);
   subscribeDB();
   buildCalendar();

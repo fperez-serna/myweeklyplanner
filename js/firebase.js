@@ -25,11 +25,78 @@ function initFirebase(){
 // Guardados pendientes por semana: cada uno recuerda dónde y qué se escribió,
 // aunque se cambie de semana antes de que pasen los 500 ms
 const _weekSaves=new Map();
+
+// Hasta que llega la semana real, weekData está vacío: guardarlo borraría lo que
+// ya existe. Lo escrito antes de tiempo se aparta y se junta con la semana real.
+let _loadedWeek=null;
+const _draftWeeks=new Map();   // semana -> lo escrito sin haber cargado
+const _weekLoading=new Map();  // semana -> carga en curso
+
+function mergeWeek(remote,local){
+  if(!remote)return local;
+  if(!local)return remote;
+  const out={...remote};
+  Object.entries(local).forEach(([field,value])=>{
+    if(field==='tasks'){
+      const ids=new Set((value||[]).map(t=>t.id));
+      out.tasks=[...(remote.tasks||[]).filter(t=>!ids.has(t.id)),...(value||[])];
+    } else if(field==='gastos'||field==='events'){
+      const days={...(remote[field]||{})};
+      Object.entries(value||{}).forEach(([di,items])=>{
+        const before=days[di]||[];
+        const known=new Set(before.map(x=>x.gcalId).filter(Boolean));
+        days[di]=[...before,...items.filter(x=>!x.gcalId||!known.has(x.gcalId))];
+      });
+      out[field]=days;
+    } else if(field==='focus'||field==='workout'){
+      const days={...(remote[field]||{})};
+      Object.entries(value||{}).forEach(([di,entry])=>{
+        const written=Object.fromEntries(Object.entries(entry||{}).filter(([,v])=>v!==''));
+        days[di]={...(days[di]||{}),...written};
+      });
+      out[field]=days;
+    } else {
+      out[field]={...(remote[field]||{}),...value};
+    }
+  });
+  return out;
+}
+
+// Llegó la semana real (remote=null si todavía no existe)
+function adoptWeek(key,remote){
+  const draft=_draftWeeks.get(key);
+  _draftWeeks.delete(key);
+  const current=key===wid();
+  const merged=mergeWeek(remote,draft||(current?weekData:null));
+  if(current){weekData=merged;_loadedWeek=key;}
+  if(draft){_weekSaves.set(key,{data:merged});writeWeek(key);}
+}
+
+function loadWeek(key){
+  if(_weekLoading.has(key))return _weekLoading.get(key);
+  const load=(async()=>{
+    try{
+      const snap=await userCol().doc(key).get();
+      if(_loadedWeek!==key||_draftWeeks.has(key))adoptWeek(key,snap.exists?snap.data():null);
+    }catch(e){
+      console.error('Week load:',e);
+      if(_draftWeeks.has(key))showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');
+    }finally{_weekLoading.delete(key);}
+  })();
+  _weekLoading.set(key,load);
+  return load;
+}
+
 async function saveDB(){
   if(!db)return;
   if(weekData===null||weekData===undefined){console.warn('saveDB: skipped null data');return;}
   _suppressSSReset=true;
   const key=wid(),data=weekData;
+  if(_loadedWeek!==key){
+    _draftWeeks.set(key,data);
+    if(currentUser)loadWeek(key);
+    return;
+  }
   // Debounce — espera 500ms antes de guardar para agrupar cambios rápidos
   clearTimeout(_weekSaves.get(key)?.timer);
   _weekSaves.set(key,{data,timer:setTimeout(()=>writeWeek(key),500)});
@@ -44,7 +111,11 @@ async function writeWeek(key){
   catch(e){console.error('Save error:',e);if(e.code!=='unavailable')showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');}
 }
 
-function flushWeekSaves(){return Promise.all([..._weekSaves.keys()].map(writeWeek));}
+async function flushWeekSaves(){
+  // Primero intentar cargar las semanas con cambios apartados
+  if(_draftWeeks.size)await Promise.all([..._draftWeeks.keys()].map(loadWeek));
+  await Promise.all([..._weekSaves.keys()].map(writeWeek));
+}
 
 async function flushPendingSaves(){
   const saves=[flushWeekSaves()];
@@ -186,7 +257,9 @@ function subscribeDB(){
   unsub=userCol().doc(wid()).onSnapshot(snap=>{
     try{
       if(snap.exists){
-        weekData=snap.data();
+        const key=wid();
+        if(_loadedWeek===key)weekData=snap.data();
+        else adoptWeek(key,snap.data());
         renderDay();
         if(typeof renderCalStats==='function') renderCalStats();
       }
@@ -238,9 +311,6 @@ function resolvePendingTask(id, deleted=false){
 
 async function loadDB(){
   if(!db)return;
-  try{
-    const snap=await userCol().doc(wid()).get();
-    if(snap.exists)weekData=snap.data();
-  }catch(e){console.log('Fresh start');}
+  await loadWeek(wid());
 }
 
