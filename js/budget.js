@@ -666,14 +666,23 @@ async function loadMonthGastos(){
   (budgetData.debts||[]).filter(d=>d.tipo==='tarjeta'&&d.fechaCorte).forEach(d=>{
     const thisMonthCut=new Date(now.getFullYear(),now.getMonth(),d.fechaCorte);
     cardCutDates[d.nombre]=thisMonthCut<=now?thisMonthCut:new Date(now.getFullYear(),now.getMonth()-1,d.fechaCorte);
+    periodSums[d.nombre]=0;
   });
   const firstDay=new Date(budgetYear,budgetMonth,1);
   const lastDay=new Date(budgetYear,budgetMonth+1,0);
   const d=new Date(firstDay);
   const dow=d.getDay();
-  d.setDate(d.getDate()-(dow===0?6:dow-1)-7); // extra week back to cover cut dates before the 1st
+  d.setDate(d.getDate()-(dow===0?6:dow-1)-7); // una semana extra antes del día 1
+  const monthStart=new Date(d);
+  // El periodo de cada tarjeta va de su último corte a hoy, sea cual sea el mes que se ve
+  let lastNeeded=lastDay;
+  Object.values(cardCutDates).forEach(cut=>{
+    const monday=getWeekDays(cut)[0];
+    if(monday<d)d.setTime(monday.getTime());
+    if(now>lastNeeded)lastNeeded=now;
+  });
   const promises=[];
-  while(d<=lastDay){
+  while(d<=lastNeeded){
     const weekStart=new Date(d);
     const key='week_'+dk(weekStart);
     promises.push(userCol().doc(key).get().then(snap=>{
@@ -692,7 +701,7 @@ async function loadMonthGastos(){
           if(g.cat===PAGO_CREDITO_CAT){
             if(g.pagoCon){
               if(inMonth)payments[g.pagoCon]=(payments[g.pagoCon]||0)+g.monto;
-              if(dayDate<=lastDay){
+              if(dayDate>=monthStart&&dayDate<=lastDay){
                 const ym=dk(dayDate).slice(0,7);
                 const m=byMonth[g.pagoCon]||(byMonth[g.pagoCon]={});
                 m[ym]=(m[ym]||0)+g.monto;
@@ -701,7 +710,7 @@ async function loadMonthGastos(){
             return;
           }
           if(inMonth)totals[g.cat]=(totals[g.cat]||0)+g.monto;
-          if(g.pagoCon&&cardCutDates[g.pagoCon]&&dayDate>=cardCutDates[g.pagoCon]){
+          if(g.pagoCon&&cardCutDates[g.pagoCon]&&dayDate>=cardCutDates[g.pagoCon]&&dayDate<=now){
             periodSums[g.pagoCon]=(periodSums[g.pagoCon]||0)+g.monto;
           }
         });
@@ -1014,7 +1023,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
             .reduce((ss,g)=>ss+(g.monto||0),0);
         },0);
       })();
-      const tarjetaPeriodo=isTarjeta?(cardPeriodSums[debt.nombre]??tarjetaSemana):0;
+      const tarjetaPeriodo=isTarjeta?(cardPeriodSums[debt.nombre]||0):0;
       const tarjetaPeriodoLabel=(()=>{
         if(!debt.fechaCorte)return '';
         const now=new Date();now.setHours(0,0,0,0);
