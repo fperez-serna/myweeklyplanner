@@ -120,6 +120,10 @@ let _budgetLoadSeq=0;
 function budgetMonthKey(){return 'budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');}
 function budgetIsLoaded(){return _budgetLoadedKey===budgetMonthKey();}
 // Sin ingresos, sin deudas y sin ningún monto presupuestado = no vale como respaldo
+function budgetDebtForSave(d){
+  // Copiar todos los campos; Firestore no acepta undefined
+  return Object.fromEntries(Object.entries(d).filter(([,v])=>v!==undefined));
+}
 function budgetHasData(cfg){
   return !!cfg&&!!((cfg.income||[]).length||(cfg.debts||[]).length||
     (cfg.groups||[]).some(g=>(g.subs||[]).some(s=>s.presup)));
@@ -568,14 +572,12 @@ async function ensureIds(){
   });
   if(changed){
     const config={
+      income:budgetData.income||[],
       groups:budgetData.groups.map(g=>({
         id:g.id,name:g.name,
         subs:g.subs.map(s=>({id:s.id,name:s.name,presup:s.presup,rubro:s.rubro}))
       })),
-      debts:(budgetData.debts||[]).map(d=>({
-        id:d.id,nombre:d.nombre,tipo:d.tipo,saldo:d.saldo,
-        totalOriginal:d.totalOriginal,tasa:d.tasa,fechaPago:d.fechaPago
-      }))
+      debts:(budgetData.debts||[]).map(budgetDebtForSave)
     };
     await userCol().doc('budget_config').set(config);
   }
@@ -680,13 +682,7 @@ async function saveBudgetData(){
       id:g.id,name:g.name,
       subs:g.subs.map(sub=>({id:sub.id,name:sub.name,presup:sub.presup,rubro:sub.rubro}))
     })),
-    debts:(budgetData.debts||[]).map(d=>({
-      id:d.id,nombre:d.nombre,tipo:d.tipo,saldo:d.saldo,
-      totalOriginal:d.totalOriginal,tasa:d.tasa,
-      tasaTipo:d.tasaTipo||'',tasaAnual:d.tasaAnual||0,meses:d.meses||0,
-      fechaPago:d.fechaPago,
-      ...(d.saldoManualOverride?{saldoManualOverride:true}:{})
-    }))
+    debts:(budgetData.debts||[]).map(budgetDebtForSave)
   };
   // Save actuals for this month separately
   const monthKey='budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');
@@ -1792,9 +1788,8 @@ async function budgetSaveDebt(di){
     debt.id='d_'+Date.now();
     budgetData.debts.push(debt);
   } else {
-    const existing=budgetData.debts[di];
-    debt.id=existing.id;
-    budgetData.debts[di]=debt;
+    // Conservar los campos que el formulario no muestra (ciclo cerrado, etc.)
+    budgetData.debts[di]={...budgetData.debts[di],...debt};
   }
   document.getElementById('debt-modal').remove();
   await saveBudgetConfig();
