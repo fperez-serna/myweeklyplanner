@@ -108,10 +108,12 @@ function buildOv(){
 // La app puede quedar abierta de un día para otro: al volver, pasa a hoy
 let _keepDraftsUntil=0,_checkingDay=false;
 
-// Lo escrito y todavía sin agregar, para que sobreviva al redibujado
+// Lo escrito y todavía sin agregar, para que sobreviva al redibujado.
+// Solo los campos de captura: workout y hábitos son datos del día y se leen de nuevo.
+const DRAFT_IDS=/^(task-in|ev-(title|date|h|m|ap|dur)|gasto-(desc|monto|cat|pago|desde|cat_ss_ss)|sh-cat\d+-in|fi\d)$/;
 function captureDrafts(){
   const values=[...document.querySelectorAll('input[id],select[id],textarea[id]')]
-    .filter(e=>e.type!=='file'&&e.value!=='').map(e=>[e.id,e.value]);
+    .filter(e=>DRAFT_IDS.test(e.id)&&e.value!=='').map(e=>[e.id,e.value]);
   return {values,focus:document.activeElement?.id||''};
 }
 function restoreDrafts(d){
