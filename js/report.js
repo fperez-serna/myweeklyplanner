@@ -4,6 +4,7 @@ let reportMonth=new Date().getMonth();
 let reportSections={gastos:true,workout:true,productivity:true};
 let reportData=[];
 let reportIncome=0;
+let reportDebts=null;
 
 function openReport(){
   reportYear=new Date().getFullYear();
@@ -67,9 +68,10 @@ async function loadReportData(){
   });
   reportData=await Promise.all(promises);
   // Load income from budget_config (moved from budget_actual)
-  reportIncome=0;
+  reportIncome=0;reportDebts=null;
   try{
     const snap=await userCol().doc('budget_config').get();
+    if(snap.exists)reportDebts=snap.data().debts||[];
     reportIncome=snap.exists?((snap.data().income||[]).reduce((s,i)=>s+(i.amt||0),0)):0;
   }catch(e){reportIncome=0;}
   renderReport();
@@ -95,7 +97,7 @@ function renderReport(){
       const entry=dayMap[day];if(!entry)continue;
       const gastos=(entry.data.gastos&&entry.data.gastos[entry.di])||[];
       let dayTotal=0;
-      gastos.forEach(g=>{monthTotal+=g.monto;dayTotal+=g.monto;catTotals[g.cat]=(catTotals[g.cat]||0)+g.monto;});
+      gastos.forEach(g=>{if(isCardPayment(g,reportDebts))return;monthTotal+=g.monto;dayTotal+=g.monto;catTotals[g.cat]=(catTotals[g.cat]||0)+g.monto;});
       if(dayTotal>maxDayAmt){maxDayAmt=dayTotal;maxDay=day;}
     }
     const weekCount=Math.ceil(daysInMonth/7);

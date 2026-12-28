@@ -81,7 +81,7 @@ function qgUpdateTotal(){
   const todayDi=weekDays.findIndex(d=>dk(d)===dk(today));
   const maxDi=todayDi>=0?todayDi:6;
   for(let i=0;i<=maxDi;i++){
-    (weekData.gastos?.[i]||[]).forEach(g=>total+=g.monto||0);
+    (weekData.gastos?.[i]||[]).forEach(g=>total+=spendAmount(g));
   }
   totalEl.textContent=`${es?'Total semana':'Week total'}: $${total.toLocaleString()}`;
 }

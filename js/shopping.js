@@ -154,7 +154,7 @@ async function refreshMonthlyGastoTotal(){
       for(let di=0;di<7;di++){
         const date=new Date(ws);date.setDate(date.getDate()+di);
         if(date<firstDay||date>now)continue;
-        ((weekData.gastos||{})[di]||[]).forEach(g=>wt+=g.monto||0);
+        ((weekData.gastos||{})[di]||[]).forEach(g=>wt+=spendAmount(g));
       }
       return Promise.resolve(wt);
     }
@@ -165,7 +165,7 @@ async function refreshMonthlyGastoTotal(){
       for(let di=0;di<7;di++){
         const date=new Date(ws);date.setDate(date.getDate()+di);
         if(date<firstDay||date>lastDay)continue;
-        ((data.gastos||{})[di]||[]).forEach(g=>wt+=g.monto||0);
+        ((data.gastos||{})[di]||[]).forEach(g=>wt+=spendAmount(g));
       }
       return wt;
     }).catch(()=>0);
@@ -189,6 +189,7 @@ function renderGastosTotals(di){
   const maxDi=isCurrentWeek?todayDi:6; // if past week show full week, current week show up to today
   for(let d=0;d<=maxDi;d++){
     gastosForDay(d).forEach(g=>{
+      if(isCardPayment(g))return;
       total+=g.monto;
       bycat[g.cat]=(bycat[g.cat]||0)+g.monto;
     });

@@ -14,6 +14,14 @@ const HE={'escribir':'','gratitud':'','leer':'','meditar':'','practicar violin':
 const DW={0:{wo1:'',wo2:'',ha1:'',ha2:''},1:{wo1:'',wo2:'',ha1:'',ha2:''},2:{wo1:'',wo2:'',ha1:'',ha2:''},3:{wo1:'',wo2:'',ha1:'',ha2:''},4:{wo1:'',wo2:'',ha1:'',ha2:''},5:{wo1:'',wo2:'',ha1:'',ha2:''},6:{wo1:'',wo2:'',ha1:'',ha2:''}};
 const GCAL_ID='768734489364-vtacuutjbop0h19kj85qgoeodgd4dseq.apps.googleusercontent.com';
 
+// Pago a una tarjeta: solo baja su saldo. La compra ya contó como gasto, así que
+// el pago no vuelve a sumar. Los pagos de préstamos sí cuentan.
+function isCardPayment(g,debts){
+  const list=debts||(typeof budgetData!=='undefined'&&budgetData.debts)||[];
+  return g.cat===PAGO_CREDITO_CAT&&list.some(d=>d.nombre===g.pagoCon&&d.tipo==='tarjeta');
+}
+function spendAmount(g,debts){return isCardPayment(g,debts)?0:(g.monto||0);}
+
 // ── FLAGS ──────────────────────────────────
 let _suppressSSReset=false;
 

@@ -83,7 +83,7 @@ function shareGastos(){
   const items=gastosForDay(di);
   if(items.length){
     items.forEach(g=>{txt+='• '+g.desc+' ('+g.cat+') — $'+g.monto.toLocaleString()+'\n';});
-    const total=items.reduce((s,g)=>s+g.monto,0);
+    const total=items.reduce((s,g)=>s+spendAmount(g),0);
     txt+='\n'+(isEn()?'Total: ':'Total: ')+'$'+total.toLocaleString();
   } else {
     txt+=(isEn()?'No expenses today':'Sin gastos hoy');
@@ -143,12 +143,24 @@ function budgetRubroMap(){
   return map;
 }
 
+// Lo que resta del Disponible en "Abono a créditos": solo préstamos
+function loanPaymentsTotal(){
+  return Object.entries(debtPayments)
+    .filter(([nombre])=>!isCardPayment({cat:PAGO_CREDITO_CAT,pagoCon:nombre}))
+    .reduce((s,[,v])=>s+v,0);
+}
+
 async function loadBudgetDebts(){
   if(!db||!currentUser)return;
   try{
     const snap=await userCol().doc('budget_config').get();
     if(snap.exists){budgetData.debts=snap.data().debts||[];}
     buildPagoSelect();
+    // Ya se sabe cuáles son tarjetas: actualizar los totales en pantalla
+    const di=dayIdx();
+    if(di>=0)renderGastosTotals(di);
+    qgUpdateTotal();
+    renderFinStats();
   }catch(e){}
 }
 
@@ -243,7 +255,7 @@ async function budgetExportPDF(){
   const totalManual=budgetData.groups.reduce((s,g)=>s+g.subs.reduce((ss,sub)=>ss+sub.actual,0),0);
   const dashSnap=await loadMonthGastos();
   const totalDash=Object.values(dashSnap).reduce((s,v)=>s+v,0);
-  const totalAbonosPDF=Object.values(debtPayments).reduce((s,v)=>s+v,0);
+  const totalAbonosPDF=loanPaymentsTotal();
   const disponible=totalInc-totalDash-totalAbonosPDF;
 
   const stats=[
@@ -375,7 +387,7 @@ function budgetExportExcel(){
   const totalInc=budgetData.income.reduce((s,i)=>s+i.amt,0);
   const totalPresup=budgetData.groups.reduce((s,g)=>s+g.subs.reduce((ss,sub)=>ss+sub.presup,0),0);
   const totalManual=budgetData.groups.reduce((s,g)=>s+g.subs.reduce((ss,sub)=>ss+sub.actual,0),0);
-  const totalAbonos=Object.values(debtPayments).reduce((s,v)=>s+v,0);
+  const totalAbonos=loanPaymentsTotal();
   const totalDash=Object.values(_lastDashboardTotals).reduce((s,v)=>s+v,0);
   const disponible=totalInc-totalDash-totalAbonos;
   const sinPresup=totalInc-totalPresup;
@@ -425,7 +437,7 @@ function budgetExportExcel(){
   if((budgetData.debts||[]).length>0){
     const debtData=[[es?'Nombre':'Name',es?'Tipo':'Type',es?'Saldo':'Balance',es?'Abono':'Payment',es?'Tasa %':'Rate %',es?'Fecha pago':'Pay date']];
     budgetData.debts.forEach(d=>debtData.push([d.nombre,d.tipo||'—',fmt(d.saldo||0),fmt(debtPayments[d.nombre]||0),d.tasa||0,d.fechaPago||'—']));
-    debtData.push(['']);debtData.push([es?'Total abonos':'Total payments','','',fmt(totalAbonos),'','']);
+    debtData.push(['']);debtData.push([es?'Total abonos':'Total payments','','',fmt(Object.values(debtPayments).reduce((s,v)=>s+v,0)),'','']);
     addSheet(wb,debtData,es?'Deudas':'Debts',[{wch:25},{wch:12},{wch:15},{wch:15},{wch:10},{wch:15}]);
   }
 
@@ -546,7 +558,7 @@ async function loadBudgetData(){
     }catch(e){
       console.error('Budget load:',e);
       if(seq!==_budgetLoadSeq)return;
-      budgetData={income:[],groups:getDefaultGroups(),debts:[]};
+      budgetData={income:[],groups:getDefaultGroups(),debts:budgetData.debts||[]};
     }
   }
 
@@ -790,7 +802,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
   const totalPresup=budgetData.groups.reduce((s,g)=>s+g.subs.reduce((ss,sub)=>ss+sub.presup,0),0);
   const totalManual=budgetData.groups.reduce((s,g)=>s+g.subs.reduce((ss,sub)=>ss+sub.actual,0),0);
   const totalDash=Object.values(dashboardTotals).reduce((s,v)=>s+v,0);
-  const totalAbonos=Object.values(debtPayments).reduce((s,v)=>s+v,0);
+  const totalAbonos=loanPaymentsTotal();
   const disponible=totalIncome-totalDash-totalAbonos;
   const sinPresup=totalIncome-totalPresup;
 
@@ -1050,7 +1062,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
   // Build rubro summary from all subs
   const rubroMap=budgetRubroMap();
   // Add debt abonos as a special rubro entry
-  const totalAbonos2=Object.values(debtPayments).reduce((s,v)=>s+v,0);
+  const totalAbonos2=loanPaymentsTotal();
   if(totalAbonos2>0){
     const debtLabel=es?'Abono a créditos':'Credit payments';
     if(!rubroMap[debtLabel])rubroMap[debtLabel]={presup:0,manual:0};
@@ -2037,6 +2049,7 @@ async function generateAnnualReport(){
                 gDate.setDate(gDate.getDate()+di);
                 if(gDate.getMonth()===m&&gDate.getFullYear()===year){
                   (data.gastos[di]||[]).forEach(g=>{
+                    if(isCardPayment(g))return;
                     if(!allRubros[g.cat])allRubros[g.cat]=0;
                     allRubros[g.cat]+=(g.monto||0);
                     totalAnnualGastos+=(g.monto||0);

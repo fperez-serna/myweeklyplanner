@@ -456,7 +456,7 @@ function renderFinStats() {
     let totalSemana = 0;
     if (weekData && weekData.gastos) {
       Object.values(weekData.gastos).forEach(dayArr => {
-        if (Array.isArray(dayArr)) dayArr.forEach(g => { totalSemana += Number(g.monto) || 0; });
+        if (Array.isArray(dayArr)) dayArr.forEach(g => { if (!isCardPayment(g)) totalSemana += Number(g.monto) || 0; });
       });
     }
 
