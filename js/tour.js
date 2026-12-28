@@ -41,6 +41,9 @@ function startTour(){
   if(localStorage.getItem('wp_tour_done'))return;
   const setup=document.getElementById('setup-screen');
   if(setup&&setup.style.display!=='none')return;
+  // Con la pantalla de gasto rápido abierta el app aún no se ve: el recorrido
+  // arranca al entrar a la versión completa
+  if(document.getElementById('quick-gasto-screen')?.style.display==='flex')return;
   _tourStep=0;
   const overlay=document.getElementById('tour-overlay');
   if(!overlay)return;

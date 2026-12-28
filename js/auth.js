@@ -138,6 +138,7 @@ function quickGastoGoFull(fromBtn=true){
     localStorage.setItem('wp_never_quick_gasto','1');
   }
   launchFullApp();
+  setTimeout(()=>startTour(),800);
 }
 
 // ── AUTH ───────────────────────────────────
