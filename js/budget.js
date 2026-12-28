@@ -637,11 +637,13 @@ async function loadMonthGastos(){
         const dayDate=new Date(weekStart);
         dayDate.setDate(weekStart.getDate()+parseInt(di));
         dayDate.setHours(0,0,0,0);
+        // Totales y abonos: solo días del mes. El periodo de tarjeta sí cruza meses.
+        const inMonth=dayDate>=firstDay&&dayDate<=lastDay;
         items.forEach(g=>{
           if(!g.cat||!g.monto)return;
           if(g.cat===PAGO_CREDITO_CAT){
             if(g.pagoCon){
-              payments[g.pagoCon]=(payments[g.pagoCon]||0)+g.monto;
+              if(inMonth)payments[g.pagoCon]=(payments[g.pagoCon]||0)+g.monto;
               if(dayDate<=lastDay){
                 const ym=dk(dayDate).slice(0,7);
                 const m=byMonth[g.pagoCon]||(byMonth[g.pagoCon]={});
@@ -650,7 +652,7 @@ async function loadMonthGastos(){
             }
             return;
           }
-          totals[g.cat]=(totals[g.cat]||0)+g.monto;
+          if(inMonth)totals[g.cat]=(totals[g.cat]||0)+g.monto;
           if(g.pagoCon&&cardCutDates[g.pagoCon]&&dayDate>=cardCutDates[g.pagoCon]){
             periodSums[g.pagoCon]=(periodSums[g.pagoCon]||0)+g.monto;
           }
