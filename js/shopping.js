@@ -115,7 +115,7 @@ function renderGastos(di){
     
     title.textContent=isEn()
       ?'Daily expenses — '+DIAS[weekDays[di].getDay()]+' '+weekDays[di].getDate()
-      :'Gastos del día — '+DS[di]+' '+weekDays[di].getDate();
+      :'Gastos del día — '+DS[weekDays[di].getDay()]+' '+weekDays[di].getDate();
   }
   body.innerHTML='';
   items.forEach((g,i)=>{
