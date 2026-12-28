@@ -550,6 +550,9 @@ async function loadBudgetData(){
     }
   }
 
+  if(!_annualLoaded)await loadAnnualData(); // reintentar si falló al entrar
+  if(seq!==_budgetLoadSeq)return;
+
   // Usar gastos del mes ya cargados en paralelo (o recalcular si no disponibles)
   const dashboardTotals=parallelDash||{};
   try{
@@ -1932,6 +1935,7 @@ async function annualAdd(type){
     if(!amt)flashInvalid(amtEl);
     return;
   }
+  if(!await ensureAnnualData())return; // lo escrito se queda en las casillas
   annualData[type].push({name,amt,month});
   await saveAnnualData();
   nameEl.value='';amtEl.value='';
@@ -1939,13 +1943,23 @@ async function annualAdd(type){
 }
 
 async function annualDel(type,idx){
+  if(!await ensureAnnualData())return;
   annualData[type].splice(idx,1);
   await saveAnnualData();
   loadBudgetData();
 }
 
+// Solo se guarda encima de la lista real si ya se leyó
+let _annualLoaded=false;
+async function ensureAnnualData(){
+  if(!db||!currentUser)return false;
+  if(!_annualLoaded)await loadAnnualData();
+  if(!_annualLoaded)showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');
+  return _annualLoaded;
+}
+
 async function saveAnnualData(){
-  if(!db||!currentUser)return;
+  if(!db||!currentUser||!_annualLoaded)return;
   try{
     await userCol().doc('annual_data').set(annualData);
   }catch(e){console.error('Annual save:',e);}
@@ -1960,6 +1974,7 @@ async function loadAnnualData(){
       if(!annualData.income)annualData.income=[];
       if(!annualData.expenses)annualData.expenses=[];
     }
+    _annualLoaded=true;
   }catch(e){console.error('Annual load:',e);}
 }
 
