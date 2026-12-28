@@ -9,7 +9,6 @@ let DS=DS_ES;
 const MES_ES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const MES_EN=['January','February','March','April','May','June','July','August','September','October','November','December'];
 let MES=MES_ES;
-const ICAL_URL='https://calendar.google.com/calendar/ical/f.perezserna%40gmail.com/private-00450f29f66ba6d8112c19e9435f65b5/basic.ics';
 const WE={'gym':'','pilates':'','natación':'','equitación':'','yoga':'','tennis':'','padel':'','escalar':'','apnea':'','rutina en casa':'','rutina casa a':'','rutina casa b':''};
 const HE={'escribir':'','gratitud':'','leer':'','meditar':'','practicar violin':'','suplementos':'','dormirse temprano':'','dormir 8 horas':'','tomar agua':''};
 const DW={0:{wo1:'',wo2:'',ha1:'',ha2:''},1:{wo1:'',wo2:'',ha1:'',ha2:''},2:{wo1:'',wo2:'',ha1:'',ha2:''},3:{wo1:'',wo2:'',ha1:'',ha2:''},4:{wo1:'',wo2:'',ha1:'',ha2:''},5:{wo1:'',wo2:'',ha1:'',ha2:''},6:{wo1:'',wo2:'',ha1:'',ha2:''}};
