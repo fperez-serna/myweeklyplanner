@@ -195,7 +195,7 @@ function adoptDebts(data){
 }
 
 const RETRY_WAIT=[2000,5000,10000,20000,30000];
-let _backupScheduled=false,_tourScheduled=false;
+let _backupState='',_tourScheduled=false; // respaldo: '', 'busy', 'done' o 'failed'
 
 async function runResource(name){
   const r=RESOURCES[name];
@@ -220,20 +220,22 @@ async function runResource(name){
 function retryFailed(){
   // Tarjetas y préstamos leídos de la copia local: volver a leerlos
   if(RESOURCES.debts.fromCache)RESOURCES.debts.ok=false;
+  if(_backupState==='failed')_backupState='';
   Object.entries(RESOURCES).forEach(([name,r])=>{
     if(r.started&&!r.ok){r.failed=false;runResource(name);}
   });
-  renderLoadStatus();
+  afterData();
 }
 window.addEventListener('online',retryFailed);
 
 function afterData(){
   renderLoadStatus();
   const res=Object.values(RESOURCES);
-  // El respaldo automático solo con todo leído del servidor
-  if(!_backupScheduled&&res.every(r=>r.ok&&!r.fromCache)){
-    _backupScheduled=true;
-    setTimeout(()=>autoBackup(),3000);
+  // El respaldo automático lee del servidor por su cuenta. Si falla, solo se
+  // reintenta al recuperar internet o volver al app (retryFailed)
+  if(!_backupState&&res.every(r=>r.ok)){
+    _backupState='busy';
+    setTimeout(async()=>{_backupState=await autoBackup()?'done':'failed';},3000);
   }
   // El recorrido guiado no arranca antes de que haya datos
   if(!_tourScheduled&&dataReady()){

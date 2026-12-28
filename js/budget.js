@@ -161,7 +161,8 @@ async function refreshCachedBudget(seq){
     [...document.querySelectorAll('#budget-modal input')].some(i=>i===document.activeElement||
       (!i.classList.contains('ss-input')&&i.value!==i.defaultValue)); // los selectores ponen su valor por código
   if(busy){setTimeout(()=>refreshCachedBudget(seq),1000);return;}
-  if(budgetUnsaved()){showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');return;}
+  // Lo que no se pudo guardar se descarta al releer; lo siguiente ya se guarda
+  if(budgetUnsaved())showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');
   await loadBudgetData();
   repaint();
 }
