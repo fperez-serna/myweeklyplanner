@@ -107,7 +107,13 @@ async function writeWeek(key){
   if(!pending)return;
   clearTimeout(pending.timer);_weekSaves.delete(key);
   if(!db||!currentUser)return;
-  try{await userCol().doc(key).set(pending.data);showSync();}
+  try{
+    const writes=[userCol().doc(key).set(pending.data)];
+    // Junto con la semana (sin esperar: sin señal no responde hasta reconectar)
+    if(pending.data.gastos)writes.push(saveLoanPayments(key,pending.data));
+    await Promise.all(writes);
+    showSync();
+  }
   catch(e){console.error('Save error:',e);if(e.code!=='unavailable')showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');}
 }
 

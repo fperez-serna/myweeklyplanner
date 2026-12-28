@@ -143,6 +143,36 @@ function budgetRubroMap(){
   return map;
 }
 
+// Abonos a préstamos. Cada abono nuevo lleva prestamoId y aquí queda la suma por
+// semana: {week_2026-12-14:{d_123:1000}}. El saldo se calcula restando esas sumas
+// al saldo base, así no se descuenta dos veces y editar o borrar el pago lo ajusta.
+// Los pagos registrados antes no tienen prestamoId y no se aplican.
+let loanPayments={};
+function loanPaymentSums(data){
+  const sums={};
+  Object.values(data.gastos||{}).forEach(items=>(items||[]).forEach(g=>{
+    if(g.prestamoId&&g.cat===PAGO_CREDITO_CAT)sums[g.prestamoId]=(sums[g.prestamoId]||0)+(g.monto||0);
+  }));
+  return sums;
+}
+function saveLoanPayments(key,data){
+  const sums=loanPaymentSums(data);
+  loanPayments[key]=sums;
+  return userCol().doc('loan_payments').set({[key]:sums},{mergeFields:[key]});
+}
+function markLoanPayment(entry){
+  if(entry.cat!==PAGO_CREDITO_CAT)return;
+  const loan=(budgetData.debts||[]).find(d=>d.nombre===entry.pagoCon&&d.tipo!=='tarjeta');
+  if(loan&&loan.id)entry.prestamoId=loan.id;
+}
+function loanPaid(debt){
+  return Object.values(loanPayments).reduce((s,week)=>s+((week||{})[debt.id]||0),0);
+}
+function debtBalance(debt){
+  const pending=debt.tipo==='tarjeta'?_debtPendingPayments(debt):loanPaid(debt);
+  return Math.max(0,(debt.saldo||0)-pending);
+}
+
 // Lo que resta del Disponible en "Abono a créditos": solo préstamos
 function loanPaymentsTotal(){
   return Object.entries(debtPayments)
@@ -436,7 +466,7 @@ function budgetExportExcel(){
   // 5. Crédito, Préstamos y Deudas
   if((budgetData.debts||[]).length>0){
     const debtData=[[es?'Nombre':'Name',es?'Tipo':'Type',es?'Saldo':'Balance',es?'Abono':'Payment',es?'Tasa %':'Rate %',es?'Fecha pago':'Pay date']];
-    budgetData.debts.forEach(d=>debtData.push([d.nombre,d.tipo||'—',fmt(d.saldo||0),fmt(debtPayments[d.nombre]||0),d.tasa||0,d.fechaPago||'—']));
+    budgetData.debts.forEach(d=>debtData.push([d.nombre,d.tipo||'—',fmt(d.tipo==='tarjeta'?d.saldo||0:debtBalance(d)),fmt(debtPayments[d.nombre]||0),d.tasa||0,d.fechaPago||'—']));
     debtData.push(['']);debtData.push([es?'Total abonos':'Total payments','','',fmt(Object.values(debtPayments).reduce((s,v)=>s+v,0)),'','']);
     addSheet(wb,debtData,es?'Deudas':'Debts',[{wch:25},{wch:12},{wch:15},{wch:15},{wch:10},{wch:15}]);
   }
@@ -534,11 +564,14 @@ async function loadBudgetData(){
       }
       await ensureIds();
       // Paralelizar: actuals mes actual + gastos dashboard
-      const [actualSnap,_pDash]=await Promise.all([
+      flushWeekSaves(); // que entren los abonos recién escritos
+      const [actualSnap,_pDash,loanSnap]=await Promise.all([
         userCol().doc(monthKey).get(),
-        loadMonthGastos().catch(()=>({}))
+        loadMonthGastos().catch(()=>({})),
+        userCol().doc('loan_payments').get()
       ]);
       if(seq!==_budgetLoadSeq)return;
+      loanPayments=loanSnap.exists?loanSnap.data():{};
       parallelDash=_pDash;
       if(actualSnap.exists){
         const monthActuals=actualSnap.data();
@@ -950,9 +983,11 @@ function renderBudget(dashboardTotals,forceExpand=false){
       const isTarjeta=debt.tipo==='tarjeta';
       const paid=debtPayments[debt.nombre]||0;
       const saldoBase=debt.saldo||0;
-      const effectiveSaldo=isTarjeta?Math.max(0,saldoBase-_debtPendingPayments(debt)):saldoBase;
-      const intMensual=debt.tasa>0?saldoBase*(debt.tasa/100):0;
-      const minPago=saldoBase>0?Math.max(intMensual+saldoBase*0.015,intMensual*1.1):0;
+      const effectiveSaldo=debtBalance(debt);
+      // Préstamos: interés y mínimo sobre lo que falta por pagar
+      const saldoInteres=isTarjeta?saldoBase:effectiveSaldo;
+      const intMensual=debt.tasa>0?saldoInteres*(debt.tasa/100):0;
+      const minPago=saldoInteres>0?Math.max(intMensual+saldoInteres*0.015,intMensual*1.1):0;
       const pagado=debt.totalOriginal>0?Math.min(100,Math.round(isTarjeta?(effectiveSaldo/debt.totalOriginal)*100:((debt.totalOriginal-effectiveSaldo)/debt.totalOriginal)*100)):0;
       const barColor=isTarjeta?(pagado<=40?'#27ae60':pagado<=70?'#f39c12':'#c0392b'):(pagado<=30?'#c0392b':pagado<=60?'#f39c12':'#27ae60');
       const diasLabel=debt.fechaPago?`<i data-lucide="calendar" style="width:11px;height:11px;vertical-align:middle;display:inline-block;margin-right:3px;"></i>${es?'Pago: ':'Due: '}${debt.fechaPago}`:es?'Sin fecha de pago':'No due date';
@@ -1741,6 +1776,8 @@ function budgetAddDebt(){
 function budgetEditDebt(di){
   const debt=budgetData.debts[di];
   const es=!isEn();
+  // En préstamos se muestra lo que falta, ya descontados los abonos
+  const saldoActual=debt.tipo==='tarjeta'?debt.saldo:debtBalance(debt);
   const modal=document.createElement('div');
   modal.id='debt-modal';
   modal.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;';
@@ -1760,7 +1797,7 @@ function budgetEditDebt(di){
       </div>
       <div>
         <div class="debt-card-lbl">${es?'Saldo actual':'Current balance'}</div>
-        <input id="d-saldo" class="debt-sinput" type="number" value="${debt.saldo}" style="margin-top:3px;" oninput="const m=document.getElementById('d-calc-monto');if(m&&!m.dataset.manual)m.value=this.value;debtCalcUpdate();"/>
+        <input id="d-saldo" class="debt-sinput" type="number" value="${saldoActual}" style="margin-top:3px;" oninput="const m=document.getElementById('d-calc-monto');if(m&&!m.dataset.manual)m.value=this.value;debtCalcUpdate();"/>
       </div>
       <div>
         <div class="debt-card-lbl" id="d-original-lbl">${debt.tipo==='tarjeta'?(es?'Límite de crédito':'Credit limit'):(es?'Saldo original':'Original balance')}</div>
@@ -1777,7 +1814,7 @@ function budgetEditDebt(di){
         <div style="font-size:10px;color:var(--text3);margin-top:4px;font-style:italic;">${es?'Las compras después de esta fecha no entran en el pago del mes siguiente.':'Purchases after this date are not included in next month\'s payment.'}</div>
       </div>
     </div>
-    ${debtCalcHTML(debt.tasaTipo||'',debt.tasaAnual||debt.tasa||0,debt.meses||0,debt.saldo||0,debt.tipo||'fijo')}
+    ${debtCalcHTML(debt.tasaTipo||'',debt.tasaAnual||debt.tasa||0,debt.meses||0,saldoActual||0,debt.tipo||'fijo')}
     <div style="display:flex;gap:8px;margin-top:14px;">
       <button onclick="document.getElementById('debt-modal').remove()" style="flex:1;padding:9px;border:0.5px solid var(--border);border-radius:9px;background:none;cursor:pointer;color:var(--text2);font-size:13px;">${es?'Cancelar':'Cancel'}</button>
       <button onclick="budgetSaveDebt(${di})" style="flex:1;padding:9px;border:none;border-radius:9px;background:var(--mauve);color:#fff;cursor:pointer;font-size:13px;font-weight:600;">${es?'Guardar':'Save'}</button>
@@ -1803,7 +1840,9 @@ async function budgetSaveDebt(di){
     nombreEl.focus();
     invalid=true;
   }
-  if(!saldoVal||parseFloat(saldoVal)===0){
+  // Un préstamo ya liquidado con abonos se puede editar con saldo 0
+  const liquidado=di>=0&&loanPaid(budgetData.debts[di])>0;
+  if(!saldoVal||(parseFloat(saldoVal)===0&&!liquidado)){
     saldoEl.style.borderColor='#c0392b';
     saldoEl.style.background='rgba(192,57,43,0.06)';
     invalid=true;
@@ -1828,6 +1867,12 @@ async function budgetSaveDebt(di){
     debt.id='d_'+Date.now();
     budgetData.debts.push(debt);
   } else {
+    // saldo base = lo capturado + abonos ya registrados (si no cambió, se deja igual)
+    const prev=budgetData.debts[di];
+    if(debt.tipo!=='tarjeta'){
+      const shown=prev.tipo==='tarjeta'?null:debtBalance(prev);
+      debt.saldo=saldo===shown?prev.saldo:saldo+loanPaid(prev);
+    }
     // Conservar los campos que el formulario no muestra (ciclo cerrado, etc.)
     budgetData.debts[di]={...budgetData.debts[di],...debt};
   }

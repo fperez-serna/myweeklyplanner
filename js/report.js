@@ -656,6 +656,8 @@ async function restoreFromBackup(dateStr){
       userCol().doc(docId).set(data).catch(e => console.warn('Failed to restore', docId, e))
     );
     await Promise.all(restorePromises);
+    await Promise.all(Object.entries(docs).filter(([id])=>id.startsWith('week_'))
+      .map(([id,data])=>saveLoanPayments(id,data).catch(e=>console.warn('Failed to restore loan payments',id,e))));
     
     showToast(es?'Datos restaurados — recargando...' : 'Data restored — reloading...');
     setTimeout(() => window.location.reload(), 1500);

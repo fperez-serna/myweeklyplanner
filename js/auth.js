@@ -114,6 +114,7 @@ function quickGastoAdd(){
   if(!weekData.gastos[di])weekData.gastos[di]=[];
   const entry={desc,cat,monto,pagoCon};
   if(cuentaOrigen)entry.cuentaOrigen=cuentaOrigen;
+  markLoanPayment(entry);
   weekData.gastos[di].push(entry);
   saveDB();
   qgUpdateTotal();
