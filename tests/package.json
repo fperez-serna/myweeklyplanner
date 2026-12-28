@@ -1,0 +1,13 @@
+{
+  "name": "pruebas-my-weekly-planner",
+  "private": true,
+  "version": "1.0.0",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node correr.js"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3",
+    "playwright-core": "^1.66.1"
+  }
+}
