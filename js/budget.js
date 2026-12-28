@@ -117,6 +117,9 @@ let _lastDashboardTotals={};
 
 // Solo se puede guardar el presupuesto del mes que se cargó completo.
 let _budgetLoadedKey=null;
+// Montos reales tal como están guardados: solo se escriben los que cambien aquí,
+// para no pisar lo que el bot u otro dispositivo sumó mientras estaba abierto
+let _actualsBase={};
 let _budgetLoadSeq=0;
 function budgetMonthKey(){return 'budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');}
 function budgetIsLoaded(){return _budgetLoadedKey===budgetMonthKey();}
@@ -573,13 +576,14 @@ async function loadBudgetData(){
       if(seq!==_budgetLoadSeq)return;
       loanPayments=loanSnap.exists?loanSnap.data():{};
       parallelDash=_pDash;
+      _actualsBase={};
       if(actualSnap.exists){
         const monthActuals=actualSnap.data();
         budgetData.groups.forEach((g,gi)=>{
           g.subs.forEach((sub,si)=>{
             const newKey=g.id+'_'+sub.id;
             const oldKey=gi+'_'+si;
-            if(monthActuals[newKey]!==undefined)sub.actual=monthActuals[newKey];
+            if(monthActuals[newKey]!==undefined)sub.actual=_actualsBase[newKey]=monthActuals[newKey];
             else if(monthActuals[oldKey]!==undefined)sub.actual=monthActuals[oldKey];
             else sub.actual=0;
           });
@@ -587,6 +591,12 @@ async function loadBudgetData(){
       } else {
         budgetData.groups.forEach(g=>g.subs.forEach(sub=>sub.actual=0));
       }
+      // Un 0 sin guardar no es un cambio. Los del formato antiguo (gi_si) sí se
+      // quedan sin base, para que pasen al formato nuevo al guardar.
+      budgetData.groups.forEach(g=>g.subs.forEach(sub=>{
+        const k=g.id+'_'+sub.id;
+        if(_actualsBase[k]===undefined&&!sub.actual)_actualsBase[k]=0;
+      }));
       _budgetLoadedKey=monthKey;
     }catch(e){
       console.error('Budget load:',e);
@@ -761,9 +771,11 @@ async function saveBudgetData(){
   const actuals={};
   budgetData.groups.forEach((g)=>{
     g.subs.forEach((sub)=>{
-      actuals[g.id+'_'+sub.id]=sub.actual||0;
+      const k=g.id+'_'+sub.id,v=sub.actual||0;
+      if(_actualsBase[k]!==v)actuals[k]=v;
     });
   });
+  const base=_actualsBase;
   try{
     // Save backup BEFORE overwriting (so we can restore if something goes wrong)
     try{
@@ -777,7 +789,10 @@ async function saveBudgetData(){
     }catch(e){console.warn('Backup failed (non-critical):',e);}
 
     await userCol().doc('budget_config').set(config);
-    await userCol().doc(monthKey).set(actuals);
+    if(Object.keys(actuals).length){
+      await userCol().doc(monthKey).set(actuals,{merge:true});
+      Object.assign(base,actuals);
+    }
     return true;
   }catch(e){
     console.error('Budget save:',e);
