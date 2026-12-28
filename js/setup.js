@@ -649,6 +649,9 @@ function applyShopCats(cats){
 function openSettings(){
   const cfg=JSON.parse(localStorage.getItem('wp_config')||'{}');
   translateSetup(cfg.lang||'es');
+  // El selector debe marcar el idioma actual: al guardar se usa ese
+  selectedLang=cfg.lang||'es';
+  document.querySelectorAll('.lang-opt').forEach(e=>e.classList.toggle('active',e.dataset.lang===selectedLang));
   if(cfg.name)document.getElementById('cfg-name').value=cfg.name;
   if(cfg.currency)document.getElementById('cfg-currency').value=cfg.currency;
   if(cfg.palette){
