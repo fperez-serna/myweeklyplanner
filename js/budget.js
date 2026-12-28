@@ -114,6 +114,17 @@ let cardPeriodSums={};
 let debtPayments={};
 let _lastDashboardTotals={};
 
+// Solo se puede guardar el presupuesto del mes que se cargó completo.
+let _budgetLoadedKey=null;
+let _budgetLoadSeq=0;
+function budgetMonthKey(){return 'budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');}
+function budgetIsLoaded(){return _budgetLoadedKey===budgetMonthKey();}
+// Sin ingresos, sin deudas y sin ningún monto presupuestado = no vale como respaldo
+function budgetHasData(cfg){
+  return !!cfg&&!!((cfg.income||[]).length||(cfg.debts||[]).length||
+    (cfg.groups||[]).some(g=>(g.subs||[]).some(s=>s.presup)));
+}
+
 async function loadBudgetDebts(){
   if(!db||!currentUser)return;
   try{
@@ -448,10 +459,8 @@ async function restoreBudgetFromBackup(){
     const data=snap.data();
     delete data._backup_ts;
     await userCol().doc('budget_config').set(data);
-    budgetData=data;
-    if(!budgetData.debts)budgetData.debts=[];
-    const dash=await loadMonthGastos();
-    renderBudget(dash);
+    // Recargar completo: el respaldo no trae los montos reales del mes
+    await loadBudgetData();
     showToast(isEn()?'Budget restored from backup':'Presupuesto restaurado del respaldo');
   }catch(e){
     console.error('Restore failed:',e);
@@ -460,7 +469,7 @@ async function restoreBudgetFromBackup(){
 }
 
 async function closeBudget(){
-  await saveBudgetData(); // safe - won't save if data is empty
+  if(budgetIsLoaded())await saveBudgetData(); // si no cargó, no hay nada que guardar
   document.getElementById('budget-modal').style.display='none';
   document.body.style.overflow='';
 }
@@ -491,9 +500,13 @@ async function loadBudgetData(){
 
   // Load budget config from Firebase
   let parallelDash=null;
+  const seq=++_budgetLoadSeq;
+  _budgetLoadedKey=null;
   if(db&&currentUser){
+    const monthKey=budgetMonthKey();
     try{
       const snap=await userCol().doc('budget_config').get();
+      if(seq!==_budgetLoadSeq)return; // ya se pidió otra carga
       if(snap.exists){
         budgetData=snap.data();
         if(!budgetData.income)budgetData.income=[];
@@ -504,11 +517,11 @@ async function loadBudgetData(){
       }
       await ensureIds();
       // Paralelizar: actuals mes actual + gastos dashboard
-      const monthKey='budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');
       const [actualSnap,_pDash]=await Promise.all([
         userCol().doc(monthKey).get(),
         loadMonthGastos().catch(()=>({}))
       ]);
+      if(seq!==_budgetLoadSeq)return;
       parallelDash=_pDash;
       if(actualSnap.exists){
         const monthActuals=actualSnap.data();
@@ -524,7 +537,12 @@ async function loadBudgetData(){
       } else {
         budgetData.groups.forEach(g=>g.subs.forEach(sub=>sub.actual=0));
       }
-    }catch(e){budgetData={income:[],groups:getDefaultGroups(),debts:[]};}
+      _budgetLoadedKey=monthKey;
+    }catch(e){
+      console.error('Budget load:',e);
+      if(seq!==_budgetLoadSeq)return;
+      budgetData={income:[],groups:getDefaultGroups(),debts:[]};
+    }
   }
 
   // Usar gastos del mes ya cargados en paralelo (o recalcular si no disponibles)
@@ -637,22 +655,52 @@ async function loadMonthGastos(){
 
 function saveBudgetConfig(){return saveBudgetData();}
 async function saveBudgetData(){
-  if(!db||!currentUser)return;
+  if(!db||!currentUser)return false;
+  // Si el mes no cargó, lo que hay en memoria no es el presupuesto real
+  if(!budgetIsLoaded()){
+    console.warn('saveBudgetData: skipped — budget not loaded');
+    showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');
+    return false;
+  }
   // SAFETY: only skip if budgetData itself is null/undefined (truly corrupt)
   if(!budgetData||typeof budgetData!=='object'){
     console.warn('saveBudgetData: skipped — budgetData is null/undefined');
-    return;
+    return false;
   }
   // Also skip if groups is undefined (not initialized yet)
   if(!Array.isArray(budgetData.groups)){
     console.warn('saveBudgetData: skipped — groups not initialized');
-    return;
+    return false;
   }
+  // Copiar todo antes de esperar: el mes puede cambiar mientras se guarda
+  // Save base config (presup + rubro + income)
+  const config={
+    income:budgetData.income||[],
+    groups:budgetData.groups.map(g=>({
+      id:g.id,name:g.name,
+      subs:g.subs.map(sub=>({id:sub.id,name:sub.name,presup:sub.presup,rubro:sub.rubro}))
+    })),
+    debts:(budgetData.debts||[]).map(d=>({
+      id:d.id,nombre:d.nombre,tipo:d.tipo,saldo:d.saldo,
+      totalOriginal:d.totalOriginal,tasa:d.tasa,
+      tasaTipo:d.tasaTipo||'',tasaAnual:d.tasaAnual||0,meses:d.meses||0,
+      fechaPago:d.fechaPago,
+      ...(d.saldoManualOverride?{saldoManualOverride:true}:{})
+    }))
+  };
+  // Save actuals for this month separately
+  const monthKey='budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');
+  const actuals={};
+  budgetData.groups.forEach((g)=>{
+    g.subs.forEach((sub)=>{
+      actuals[g.id+'_'+sub.id]=sub.actual||0;
+    });
+  });
   try{
     // Save backup BEFORE overwriting (so we can restore if something goes wrong)
     try{
       const prev=await userCol().doc('budget_config').get();
-      if(prev.exists){
+      if(prev.exists&&budgetHasData(prev.data())){
         await userCol().doc('budget_config_backup').set({
           ...prev.data(),
           _backup_ts: Date.now()
@@ -660,34 +708,13 @@ async function saveBudgetData(){
       }
     }catch(e){console.warn('Backup failed (non-critical):',e);}
 
-    // Save base config (presup + rubro + income)
-    const config={
-      income:budgetData.income||[],
-      groups:budgetData.groups.map(g=>({
-        id:g.id,name:g.name,
-        subs:g.subs.map(sub=>({id:sub.id,name:sub.name,presup:sub.presup,rubro:sub.rubro}))
-      })),
-      debts:(budgetData.debts||[]).map(d=>({
-        id:d.id,nombre:d.nombre,tipo:d.tipo,saldo:d.saldo,
-        totalOriginal:d.totalOriginal,tasa:d.tasa,
-        tasaTipo:d.tasaTipo||'',tasaAnual:d.tasaAnual||0,meses:d.meses||0,
-        fechaPago:d.fechaPago,
-        ...(d.saldoManualOverride?{saldoManualOverride:true}:{})
-      }))
-    };
     await userCol().doc('budget_config').set(config);
-    // Save actuals for this month separately
-    const monthKey='budget_actual_'+budgetYear+'_'+String(budgetMonth+1).padStart(2,'0');
-    const actuals={};
-    budgetData.groups.forEach((g)=>{
-      g.subs.forEach((sub)=>{
-        actuals[g.id+'_'+sub.id]=sub.actual||0;
-      });
-    });
     await userCol().doc(monthKey).set(actuals);
+    return true;
   }catch(e){
     console.error('Budget save:',e);
     showToast(isEn()?'Could not save budget data. Check your connection.':'No se pudo guardar el presupuesto. Verifica tu conexión.');
+    return false;
   }
 }
 
