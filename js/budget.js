@@ -2099,6 +2099,7 @@ async function generateAnnualReport(){
   for(let m=0;m<12;m++){
     const monthKey='budget_actual_'+year+'_'+String(m+1).padStart(2,'0');
     let actuals=null,hasExpense=false;
+    const dash={}; // gastos del día de este mes, por rubro
     try{
       const snap=await userCol().doc(monthKey).get();
       if(snap.exists)actuals=snap.data();
@@ -2124,9 +2125,7 @@ async function generateAnnualReport(){
                 if(gDate.getMonth()===m&&gDate.getFullYear()===year){
                   (data.gastos[di]||[]).forEach(g=>{
                     if(isCardPayment(g))return;
-                    if(!allRubros[g.cat])allRubros[g.cat]=0;
-                    allRubros[g.cat]+=(g.monto||0);
-                    totalAnnualGastos+=(g.monto||0);
+                    dash[g.cat]=(dash[g.cat]||0)+(g.monto||0);
                     hasExpense=true;
                   });
                 }
@@ -2137,6 +2136,21 @@ async function generateAnnualReport(){
       }
       d.setDate(d.getDate()+7);
     }
+    // Lo capturado a mano en el presupuesto y los gastos del día pueden ser el mismo
+    // dinero (el presupuesto muestra la diferencia como "Sin clasificar"): por rubro
+    // y mes cuenta el mayor de los dos, no la suma.
+    const manual={};
+    (budgetData.groups||[]).forEach((g,gi)=>(g.subs||[]).forEach((sub,si)=>{
+      const v=actuals?(actuals[g.id+'_'+sub.id]??actuals[gi+'_'+si]??0):0;
+      if(!v)return;
+      const rubro=(!sub.rubro||sub.rubro==='—')?(es?'Sin clasificar':'Unclassified'):sub.rubro;
+      manual[rubro]=(manual[rubro]||0)+v;
+    }));
+    new Set([...Object.keys(dash),...Object.keys(manual)]).forEach(rubro=>{
+      const v=Math.max(dash[rubro]||0,manual[rubro]||0);
+      allRubros[rubro]=(allRubros[rubro]||0)+v;
+      totalAnnualGastos+=v;
+    });
     // Ingresos mensuales: cuentan los meses con movimientos y el mes en curso.
     // Los meses antiguos traen su ingreso en el propio mes; los demás, el del presupuesto.
     const current=year===now.getFullYear()&&m===now.getMonth();
