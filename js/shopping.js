@@ -360,19 +360,31 @@ function buildCalendar(){
   if(bodyM)bodyM.innerHTML=h;
 }
 
+let _calGoSeq=0;
 async function calGoTo(y,m,d){
-  activeDate=new Date(y,m,d);
-  weekDays=getWeekDays(activeDate);
-  const prevWeekData=weekData;
-  weekData={tasks:[],focus:{},focusDone:{},focusDeleted:{},events:{},workout:{},gastos:{}};
-  if(document.getElementById('ev-date'))document.getElementById('ev-date').value=dk(activeDate);
+  const seq=++_calGoSeq;
+  const date=new Date(y,m,d);
+  const days=getWeekDays(date);
+  const key='week_'+dk(days[0]);
+  const sameWeek=key===wid();
+  flushWeekSaves(); // que lo pendiente entre antes de volver a leer
+  // Cargar primero y cambiar de semana después: así lo que se escriba
+  // mientras carga se queda en la semana que se está viendo
+  let data={tasks:[],focus:{},focusDone:{},focusDeleted:{},events:{},workout:{},gastos:{}};
   try{
     if(db){
-      const snap=await userCol().doc(wid()).get();
-      if(snap.exists)weekData=snap.data();
+      if(!sameWeek){
+        const snap=await userCol().doc(key).get();
+        if(snap.exists)data=snap.data();
+      }
       await loadPendingTasks();
     }
-  }catch(e){console.error('calGoTo load error:',e);weekData=prevWeekData;}
+  }catch(e){console.error('calGoTo load error:',e);return;}
+  if(seq!==_calGoSeq)return; // se eligió otra fecha mientras cargaba
+  activeDate=date;
+  weekDays=days;
+  if(!sameWeek)weekData=data;
+  if(document.getElementById('ev-date'))document.getElementById('ev-date').value=dk(activeDate);
   subscribeDB();
   buildCalendar();
   renderDay();

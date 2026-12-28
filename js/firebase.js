@@ -22,30 +22,36 @@ function initFirebase(){
   }
 }
 
-let _saveDBTimer=null;
+// Guardados pendientes por semana: cada uno recuerda dónde y qué se escribió,
+// aunque se cambie de semana antes de que pasen los 500 ms
+const _weekSaves=new Map();
 async function saveDB(){
   if(!db)return;
   if(weekData===null||weekData===undefined){console.warn('saveDB: skipped null data');return;}
   _suppressSSReset=true;
+  const key=wid(),data=weekData;
   // Debounce — espera 500ms antes de guardar para agrupar cambios rápidos
-  clearTimeout(_saveDBTimer);
-  _saveDBTimer=setTimeout(async()=>{
-    if(!db||!currentUser)return;
-    try{await userCol().doc(wid()).set(weekData);showSync();}
-    catch(e){console.error('Save error:',e);if(e.code!=='unavailable')showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');}
-  },500);
+  clearTimeout(_weekSaves.get(key)?.timer);
+  _weekSaves.set(key,{data,timer:setTimeout(()=>writeWeek(key),500)});
 }
 
+async function writeWeek(key){
+  const pending=_weekSaves.get(key);
+  if(!pending)return;
+  clearTimeout(pending.timer);_weekSaves.delete(key);
+  if(!db||!currentUser)return;
+  try{await userCol().doc(key).set(pending.data);showSync();}
+  catch(e){console.error('Save error:',e);if(e.code!=='unavailable')showToast(isEn()?'Could not save. Check your connection.':'No se pudo guardar. Verifica tu conexión.');}
+}
+
+function flushWeekSaves(){return Promise.all([..._weekSaves.keys()].map(writeWeek));}
+
 async function flushPendingSaves(){
-  const saves=[];
-  if(_saveDBTimer){
-    clearTimeout(_saveDBTimer);_saveDBTimer=null;
-    if(db&&currentUser&&weekData)saves.push(userCol().doc(wid()).set(weekData).catch(e=>console.error('Flush weekData:',e)));
-  }
+  const saves=[flushWeekSaves()];
   if(_shSaving&&db&&currentUser){
     saves.push(userCol().doc('shopping').set({cats:shoppingItems}).catch(e=>console.error('Flush shopping:',e)));
   }
-  if(saves.length)await Promise.all(saves);
+  await Promise.all(saves);
 }
 
 let _shSaving=false;
