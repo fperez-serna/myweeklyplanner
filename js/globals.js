@@ -16,9 +16,16 @@ const GCAL_ID='768734489364-vtacuutjbop0h19kj85qgoeodgd4dseq.apps.googleusercont
 
 // Pago a una tarjeta: solo baja su saldo. La compra ya contó como gasto, así que
 // el pago no vuelve a sumar. Los pagos de préstamos sí cuentan.
+// Nombre actual de la deuda: los gastos guardan el nombre que tenía al capturarlos
+function debtName(name,debts){
+  const list=debts||(typeof budgetData!=='undefined'&&budgetData.debts)||[];
+  if(list.some(d=>d.nombre===name))return name;
+  const renamed=list.find(d=>(d.nombresAnteriores||[]).includes(name));
+  return renamed?renamed.nombre:name;
+}
 function isCardPayment(g,debts){
   const list=debts||(typeof budgetData!=='undefined'&&budgetData.debts)||[];
-  return g.cat===PAGO_CREDITO_CAT&&list.some(d=>d.nombre===g.pagoCon&&d.tipo==='tarjeta');
+  return g.cat===PAGO_CREDITO_CAT&&list.some(d=>d.nombre===debtName(g.pagoCon,list)&&d.tipo==='tarjeta');
 }
 function spendAmount(g,debts){return isCardPayment(g,debts)?0:(g.monto||0);}
 

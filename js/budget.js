@@ -165,7 +165,7 @@ function saveLoanPayments(key,data){
 }
 function markLoanPayment(entry){
   if(entry.cat!==PAGO_CREDITO_CAT)return;
-  const loan=(budgetData.debts||[]).find(d=>d.nombre===entry.pagoCon&&d.tipo!=='tarjeta');
+  const loan=(budgetData.debts||[]).find(d=>d.nombre===debtName(entry.pagoCon)&&d.tipo!=='tarjeta');
   if(loan&&loan.id)entry.prestamoId=loan.id;
 }
 function loanPaid(debt){
@@ -707,20 +707,21 @@ async function loadMonthGastos(){
         const inMonth=dayDate>=firstDay&&dayDate<=lastDay;
         items.forEach(g=>{
           if(!g.cat||!g.monto)return;
+          const pago=g.pagoCon&&debtName(g.pagoCon);
           if(g.cat===PAGO_CREDITO_CAT){
-            if(g.pagoCon){
-              if(inMonth)payments[g.pagoCon]=(payments[g.pagoCon]||0)+g.monto;
+            if(pago){
+              if(inMonth)payments[pago]=(payments[pago]||0)+g.monto;
               if(dayDate>=monthStart&&dayDate<=lastDay){
                 const ym=dk(dayDate).slice(0,7);
-                const m=byMonth[g.pagoCon]||(byMonth[g.pagoCon]={});
+                const m=byMonth[pago]||(byMonth[pago]={});
                 m[ym]=(m[ym]||0)+g.monto;
               }
             }
             return;
           }
           if(inMonth)totals[g.cat]=(totals[g.cat]||0)+g.monto;
-          if(g.pagoCon&&cardCutDates[g.pagoCon]&&dayDate>=cardCutDates[g.pagoCon]&&dayDate<=now){
-            periodSums[g.pagoCon]=(periodSums[g.pagoCon]||0)+g.monto;
+          if(pago&&cardCutDates[pago]&&dayDate>=cardCutDates[pago]&&dayDate<=now){
+            periodSums[pago]=(periodSums[pago]||0)+g.monto;
           }
         });
       });
@@ -1040,7 +1041,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
         if(!isTarjeta)return 0;
         return [...Array(7).keys()].reduce((s,di)=>{
           return s+(gastosForDay(di)||[])
-            .filter(g=>g.pagoCon===debt.nombre&&g.cat!==PAGO_CREDITO_CAT)
+            .filter(g=>debtName(g.pagoCon)===debt.nombre&&g.cat!==PAGO_CREDITO_CAT)
             .reduce((ss,g)=>ss+(g.monto||0),0);
         },0);
       })();
@@ -1901,6 +1902,10 @@ async function budgetSaveDebt(di){
     if(debt.tipo!=='tarjeta'){
       const shown=prev.tipo==='tarjeta'?null:debtBalance(prev);
       debt.saldo=saldo===shown?prev.saldo:saldo+loanPaid(prev);
+    }
+    // Al renombrar, recordar los nombres anteriores: sus pagos siguen siendo de esta deuda
+    if(prev.nombre!==debt.nombre){
+      debt.nombresAnteriores=[...new Set([...(prev.nombresAnteriores||[]),prev.nombre])].filter(n=>n!==debt.nombre);
     }
     // Conservar los campos que el formulario no muestra (ciclo cerrado, etc.)
     budgetData.debts[di]={...budgetData.debts[di],...debt};
