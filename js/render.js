@@ -263,10 +263,15 @@ function toggleTask(el){
 function updateTaskText(el){
   const id=el.dataset.id;const newText=el.textContent.trim();
   const t=(weekData.tasks||[]).find(t=>t.id===id);
-  if(t&&newText){
+  const pt=pendingTasks.find(p=>p.id===id);
+  if(!newText)return;
+  if(t){
     t.text=newText;saveDB();
-    const pt=pendingTasks.find(p=>p.id===id);
     if(pt){pt.text=newText;savePendingTasks();}
+  } else if(pt&&pt.text!==newText){
+    // Arrastrada de otra semana: vive en pendientes. textEdited hace que
+    // también se vea así en su semana original (que no se reescribe).
+    pt.text=newText;pt.textEdited=true;savePendingTasks();
   }
 }
 function deleteTask(el){

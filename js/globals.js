@@ -72,6 +72,9 @@ function tasksForDay(di){
     if(t.deletedOnDay!==undefined&&t.deletedOnDay<=di)return false;
     if(t.doneOnDay!==undefined&&t.doneOnDay<di)return false;
     return true;
+  }).map(t=>{
+    const p=pendingTasks.find(p=>p.id===t.id);
+    return p&&p.textEdited?{...t,text:p.text}:t;
   });
   // Add undone tasks from previous weeks
   const currentWeekIds=new Set((weekData.tasks||[]).map(t=>t.id));
