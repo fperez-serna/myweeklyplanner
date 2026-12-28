@@ -351,7 +351,7 @@
       <input id="qg-cat-new" type="text" placeholder="Nueva categoría..." style="display:none;width:100%;padding:11px 10px;border-radius:10px;border:0.5px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;box-sizing:border-box;outline:none;" onkeydown="if(event.key==='Enter')quickGastoAdd()">
       <div style="display:flex;gap:8px;">
         <select id="qg-pago" style="flex:1.5;padding:11px 10px;border-radius:10px;border:0.5px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;"></select>
-        <input id="qg-monto" type="number" placeholder="$0" style="flex:1;padding:11px 10px;border-radius:10px;border:0.5px solid var(--border);background:var(--bg2);color:var(--text);font-size:14px;box-sizing:border-box;outline:none;" onkeydown="if(event.key==='Enter')quickGastoAdd()">
+        <input id="qg-monto" type="text" inputmode="decimal" placeholder="$0" style="flex:1;padding:11px 10px;border-radius:10px;border:0.5px solid var(--border);background:var(--bg2);color:var(--text);font-size:14px;box-sizing:border-box;outline:none;" onkeydown="if(event.key==='Enter')quickGastoAdd()">
       </div>
       <div id="qg-desde-wrap" style="display:none;align-items:center;gap:8px;">
         <span style="font-size:12px;color:var(--text3);white-space:nowrap;">Desde:</span>
@@ -553,7 +553,7 @@
         </select>
       </div>
       <div class="add-row" style="margin:0;">
-        <input type="number" id="gasto-monto" placeholder="$0" style="flex:1;min-width:0;" onkeydown="if(event.key==='Enter')addGasto()">
+        <input type="text" inputmode="decimal" id="gasto-monto" placeholder="$0" style="flex:1;min-width:0;" onkeydown="if(event.key==='Enter')addGasto()">
         <button id="btn-add-gasto" onclick="addGasto()" style="white-space:nowrap;">+ Agregar</button>
       </div>
     </div>

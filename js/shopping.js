@@ -222,7 +222,7 @@ function addGasto(){
   const cat=document.getElementById('gasto-cat').value;
   const pagoCon=document.getElementById('gasto-pago')?.value||'Efectivo';
   const cuentaOrigen=cat===PAGO_CREDITO_CAT?(document.getElementById('gasto-desde')?.value||''):'';
-  const monto=parseFloat(document.getElementById('gasto-monto').value);
+  const monto=parseMonto(document.getElementById('gasto-monto').value);
   if(!desc||!monto||monto<=0){
     const descEl=document.getElementById('gasto-desc');
     const montoEl=document.getElementById('gasto-monto');
@@ -289,9 +289,11 @@ function updateGastoDesc(el){
 function updateGastoMonto(el){
   const di=dayIdx();
   const i=parseInt(el.dataset.idx);
-  const val=parseFloat(el.textContent.replace(/[$,\s]/g,''));
   if(weekData.gastos&&weekData.gastos[di]&&weekData.gastos[di][i]){
-    if(!isNaN(val)&&val>0){
+    // Salir sin cambiar nada no debe reinterpretar el texto
+    if(el.textContent.trim()==='$'+weekData.gastos[di][i].monto.toLocaleString())return;
+    const val=parseMonto(el.textContent);
+    if(val>0){
       weekData.gastos[di][i].monto=val;
       saveDB();renderGastosTotals(di);
     } else {

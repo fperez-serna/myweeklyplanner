@@ -104,7 +104,7 @@ function quickGastoAdd(){
   }
   const pagoCon=document.getElementById('qg-pago')?.value||'Efectivo';
   const cuentaOrigen=cat===PAGO_CREDITO_CAT?(document.getElementById('qg-desde')?.value||''):'';
-  const monto=parseFloat(document.getElementById('qg-monto')?.value);
+  const monto=parseMonto(document.getElementById('qg-monto')?.value||'');
   if(!desc||!monto||monto<=0){
     if(!desc)document.getElementById('qg-desc')?.focus();
     return;
