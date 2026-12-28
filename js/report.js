@@ -539,7 +539,7 @@ const BACKUP_KEY = 'wp_last_backup_date';
 
 // Lee todo lo que entra en un respaldo. Si algo no se puede leer, falla: un
 // respaldo a medias haría creer que está completo.
-async function collectBackupDocs(extraIds=[]){
+async function collectBackupDocs(extraIds=[],readOptions){
   const ids=['budget_config','shopping','config','pending_tasks','annual_data','loan_payments',...extraIds];
   // Semana actual y las 4 anteriores
   for(let w=0; w<5; w++){
@@ -555,20 +555,21 @@ async function collectBackupDocs(extraIds=[]){
   }
   const docs = {};
   await Promise.all([...new Set(ids)].map(async id=>{
-    const s = await userCol().doc(id).get();
+    const s = await userCol().doc(id).get(readOptions);
     if(s.exists) docs[id] = s.data();
   }));
   return docs;
 }
 
 // Devuelve false si no se pudo hacer
-async function autoBackup(){
+async function autoBackup(manual=false){
   if(!db||!currentUser)return false;
   const today = new Date().toISOString().slice(0,10); // YYYY-MM-DD
   const lastBackup = localStorage.getItem(BACKUP_KEY+'_'+currentUser.uid);
   if(lastBackup === today) return true; // already backed up today
   try{
-    const snapshot = await collectBackupDocs();
+    // El automático no debe guardar datos de la copia local
+    const snapshot = await collectBackupDocs([], manual?undefined:{source:'server'});
 
     // Save backup
     if(Object.keys(snapshot).length > 0){
@@ -707,7 +708,7 @@ async function forceBackupNow(){
   if(btn){btn.disabled=true;btn.textContent=es?'Guardando...':'Saving...';}
   try{
     localStorage.removeItem(BACKUP_KEY+'_'+currentUser.uid);
-    if(!await autoBackup()) throw new Error('backup');
+    if(!await autoBackup(true)) throw new Error('backup');
     if(btn){btn.textContent=es?'Respaldo guardado':'Backup saved';}
     setTimeout(()=>document.getElementById('backups-modal')?.remove(),1200);
   }catch(e){

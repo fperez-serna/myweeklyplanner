@@ -318,7 +318,8 @@ async function loadConfig(){
   const snap=await readDoc('config');
   const fromCache=!!snap.metadata?.fromCache;
   if(snap.exists&&snap.data().cfg)applyRemoteConfig(snap.data().cfg);
-  _configLoaded=true;
+  // La copia local se muestra, pero no permite guardar encima
+  if(!fromCache)_configLoaded=true;
   if(!snap.exists&&!fromCache)showNewUserSetup();
   return fromCache;
 }
@@ -326,17 +327,22 @@ async function loadConfig(){
 function subscribeConfig(){
   if(unsubConfig)unsubConfig();
   if(!db)return;
-  unsubConfig=userCol().doc('config').onSnapshot(snap=>{
+  let applied; // última configuración aplicada
+  // includeMetadataChanges: si el servidor tiene lo mismo que la copia local,
+  // este es el único aviso de que ya quedó confirmada
+  unsubConfig=userCol().doc('config').onSnapshot({includeMetadataChanges:true},snap=>{
     try{
-      const fromCache=!!snap.metadata?.fromCache;
-      if(snap.exists){
-        if(snap.data().cfg)applyRemoteConfig(snap.data().cfg);
-        if(!fromCache)_configLoaded=true;
-      } else if(!fromCache){
-        // Firebase tampoco tiene configuración: usuario nuevo
-        _configLoaded=true;
-        showNewUserSetup();
-      }
+      const cfg=snap.exists?snap.data().cfg:null;
+      const text=cfg&&JSON.stringify(cfg);
+      // Si solo cambió la metadata no se repinta ni se reinician los ajustes
+      if(cfg&&text!==applied){applyRemoteConfig(cfg);applied=text;}
+      if(snap.metadata?.fromCache||_configLoaded)return;
+      _configLoaded=true;
+      // Firebase tampoco tiene configuración: usuario nuevo
+      if(!snap.exists)showNewUserSetup();
+      // Se había leído de la copia local: ya hay servidor, releer lo pendiente
+      if(RESOURCES.config.fromCache)retryFailed();
+      afterData();
     }catch(e){console.error('subscribeConfig handler error:',e);}
   });
 }

@@ -573,8 +573,17 @@ function updateFavicon(b64){
   link2.href=b64;
 }
 
+let _closeUnsaved=false;
 function saveSetup(){
-  if(db&&currentUser&&!configReady())return; // la pantalla queda abierta, sin perder nada
+  if(db&&currentUser&&!configReady()){
+    // El primer toque avisa y deja todo en pantalla; el segundo cierra sin guardar
+    if(!_closeUnsaved){_closeUnsaved=true;return;}
+    _closeUnsaved=false;
+    const saved=localStorage.getItem('wp_config');
+    if(saved){setupCfg={...setupCfg,...JSON.parse(saved)};applyConfig(setupCfg);applyLang(setupCfg.lang||'es');renderDay();}
+    document.getElementById('setup-screen').style.display='none';
+    return;
+  }
   setupCfg.name=document.getElementById('cfg-name').value.trim()||'';
   setupCfg.lang=selectedLang;
   setupCfg.currency=document.getElementById('cfg-currency').value;
@@ -652,6 +661,7 @@ function applyShopCats(cats){
 }
 
 function openSettings(){
+  _closeUnsaved=false;
   const cfg=JSON.parse(localStorage.getItem('wp_config')||'{}');
   translateSetup(cfg.lang||'es');
   // El selector debe marcar el idioma actual: al guardar se usa ese

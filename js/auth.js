@@ -159,8 +159,10 @@ const RESOURCES={
     preview:async()=>adoptDebts(await cachedDoc('budget_config')),
     load:async()=>{
       const s=await userCol().doc('budget_config').get();
-      adoptDebts(s.exists?s.data():{});
-      return !!s.metadata?.fromCache;
+      const fromCache=!!s.metadata?.fromCache;
+      // Al releer, una copia local no pisa lo que ya se tiene
+      if(!fromCache||!_debtsKnown)adoptDebts(s.exists?s.data():{});
+      return fromCache;
     }},
   shopping:{
     preview:async()=>{
@@ -216,6 +218,8 @@ async function runResource(name){
 }
 
 function retryFailed(){
+  // Tarjetas y préstamos leídos de la copia local: volver a leerlos
+  if(RESOURCES.debts.fromCache)RESOURCES.debts.ok=false;
   Object.entries(RESOURCES).forEach(([name,r])=>{
     if(r.started&&!r.ok){r.failed=false;runResource(name);}
   });

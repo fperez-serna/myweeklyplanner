@@ -180,8 +180,10 @@ function resetTour(){
 }
 
 function launchTourFromSettings(){
-  resetTour();
   saveSetup();
+  // Sin poder guardar, la pantalla sigue abierta: no poner el recorrido encima
+  if(document.getElementById('setup-screen').style.display!=='none')return;
+  resetTour();
   setTimeout(()=>{
     const o=document.getElementById('tour-overlay');
     if(!o)return;
