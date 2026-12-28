@@ -1282,13 +1282,30 @@ function budgetToggle(gi){
   }
 }
 
+// Lee un monto igual en cualquier idioma: 8000, 8,000, 8.000 u 8 000 son ocho mil;
+// 8.5 y 8,5 son ocho y medio. Devuelve null si no es un número.
+function parseMonto(txt){
+  let t=String(txt).replace(/[$\s']/g,'');
+  if(t==='')return 0;
+  const miles=/^-?[1-9]\d{0,2}([.,])\d{3}(\1\d{3})*$/.test(t)
+    ||/^-?\d+([.,])\d+(\1\d+)+$/.test(t); // separador repetido
+  if(miles)t=t.replace(/[.,]/g,'');
+  else{
+    const i=Math.max(t.lastIndexOf('.'),t.lastIndexOf(','));
+    if(i>=0)t=t.slice(0,i).replace(/[.,]/g,'')+'.'+t.slice(i+1);
+  }
+  const n=Number(t);
+  return Number.isFinite(n)?n:null;
+}
+
 function budgetEditAmt(el,type,idx){
-  const cur=parseFloat(el.textContent.replace(/[$,]/g,''))||0;
+  // El valor actual sale del dato, no del texto en pantalla
+  const cur=(type==='income'&&budgetData.income[idx]?.amt)||0;
   const inp=document.createElement('input');
-  inp.type='number';inp.value=cur;
+  inp.type='text';inp.inputMode='decimal';inp.value=cur;
   inp.style.cssText='font-size:12px;padding:3px 6px;border:0.5px solid var(--mauve);border-radius:6px;outline:none;text-align:right;width:80px;background:var(--bg);color:var(--text);';
   inp.onblur=async()=>{
-    const v=parseFloat(inp.value)||0;
+    const v=parseMonto(inp.value)??cur; // texto no válido: conservar el monto
     if(type==='income')budgetData.income[idx].amt=v;
     await saveBudgetData();
     const dash=await loadMonthGastos();
@@ -1380,12 +1397,12 @@ async function budgetEditSubName(gi,si,el){
 }
 
 function budgetEditSub(gi,si,field,el){
-  const cur=parseFloat(el.textContent.replace(/[$,]/g,''))||0;
+  const cur=budgetData.groups[gi]?.subs[si]?.[field]||0;
   const inp=document.createElement('input');
-  inp.type='number';inp.value=cur;
+  inp.type='text';inp.inputMode='decimal';inp.value=cur;
   inp.style.cssText='font-size:12px;padding:3px 6px;border:0.5px solid var(--mauve);border-radius:6px;outline:none;text-align:right;width:65px;background:var(--bg);color:var(--text);';
   inp.onblur=async()=>{
-    const v=parseFloat(inp.value)||0;
+    const v=parseMonto(inp.value)??cur;
     budgetData.groups[gi].subs[si][field]=v;
     await saveBudgetData();
     const dash=await loadMonthGastos();
