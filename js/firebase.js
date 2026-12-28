@@ -59,6 +59,12 @@ function mergeWeek(remote,local){
       out[field]={...(remote[field]||{}),...value};
     }
   });
+  // Si aquí se escribió otro enfoque en un hueco, la marca de hecho del anterior no aplica
+  Object.entries(local.focus||{}).forEach(([di,entry])=>Object.entries(entry||{}).forEach(([n,text])=>{
+    const before=((remote.focus||{})[di]||{})[n],k=di+'_'+n;
+    if(!text||text===before||!out.focusDone||(local.focusDone||{})[k]!==undefined)return;
+    out.focusDone={...out.focusDone};delete out.focusDone[k];
+  }));
   return out;
 }
 

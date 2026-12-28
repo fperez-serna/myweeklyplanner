@@ -352,6 +352,8 @@ function makeBubble(inp,num){
   if(!weekData.focus)weekData.focus={};
   if(!weekData.focus[di])weekData.focus[di]={};
   weekData.focus[di][num]=v;
+  // Un enfoque nuevo empieza pendiente, aunque el hueco tuviera una marca anterior
+  if(weekData.focusDone)delete weekData.focusDone[String(di)+'_'+num];
   inp.value='';
   saveDB();
   renderBubbles(di);
@@ -424,6 +426,7 @@ function delFocus(el){
   if(!weekData.focus)weekData.focus={};
   if(!weekData.focus[di])weekData.focus[di]={};
   weekData.focus[di][num]='';
+  if(weekData.focusDone)delete weekData.focusDone[String(di)+'_'+num];
   saveDB();renderBubbles(di);buildNav();
 }
 
