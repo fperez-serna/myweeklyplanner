@@ -35,7 +35,7 @@ function showQuickGasto(){
     const rawCats=(setupCfg.gastoCats&&setupCfg.gastoCats.length)?setupCfg.gastoCats:[];
     const cats=[...new Set(rawCats.includes(PAGO_CREDITO_CAT)?rawCats:[...rawCats,PAGO_CREDITO_CAT])];
     const otroLabel=es?'+ Nueva categoría':'+ New category';
-    catSel.innerHTML=cats.map(c=>`<option>${c}</option>`).join('')+`<option value="__new__">${otroLabel}</option>`;
+    catSel.innerHTML=cats.map(c=>`<option>${esc(c)}</option>`).join('')+`<option value="__new__">${otroLabel}</option>`;
     catSel.onchange=function(e){qgToggleNewCat(e.target.value);qgUpdatePagoSel();};
   }
   const newCatEl=b('qg-cat-new');

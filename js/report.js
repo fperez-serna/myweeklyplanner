@@ -115,7 +115,7 @@ function renderReport(){
         <div class="rstat"><div class="rstat-val">$${monthTotal.toLocaleString()}</div><div class="rstat-lbl">${isEn()?'Month total':'Total del mes'}</div></div>
         <div class="rstat"><div class="rstat-val">$${Math.round(avgWeekly).toLocaleString()}</div><div class="rstat-lbl">${isEn()?'Weekly avg':'Promedio semanal'}</div></div>
         ${maxDay?`<div class="rstat"><div class="rstat-val">${(()=>{const d=new Date(reportYear,reportMonth,maxDay);return(isEn()?['Mon','Tue','Wed','Thu','Fri','Sat','Sun']:['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'])[(d.getDay()+6)%7]+' '+maxDay;})()} </div><div class="rstat-lbl">${isEn()?'Most expensive day':'Día más caro'} $${maxDayAmt.toLocaleString()}</div></div>`:''}
-        ${topCat?`<div class="rstat"><div class="rstat-val" style="font-size:12px;font-weight:600;">${topCat[0]}</div><div class="rstat-lbl">${isEn()?'Top category':'Categoría top'} $${topCat[1].toLocaleString()}</div></div>`:''}
+        ${topCat?`<div class="rstat"><div class="rstat-val" style="font-size:12px;font-weight:600;">${esc(topCat[0])}</div><div class="rstat-lbl">${isEn()?'Top category':'Categoría top'} $${topCat[1].toLocaleString()}</div></div>`:''}
       </div>`;
     if(sortedCats.length){
       const sorted=sortedCats;
@@ -124,7 +124,7 @@ function renderReport(){
       sorted.forEach(([cat,amt])=>{
         const c=GASTO_COLORS[cat]||GASTO_COLORS['Otro']||{bg:'#eee',color:'#666'};
         const pct=Math.round((amt/max)*100);
-        html+=`<div class="rbar-row"><div class="rbar-lbl">${cat}</div><div class="rbar-track"><div class="rbar-fill" style="width:${pct}%;background:${c.color};"></div></div><div class="rbar-amt">$${amt.toLocaleString()}</div></div>`;
+        html+=`<div class="rbar-row"><div class="rbar-lbl">${esc(cat)}</div><div class="rbar-track"><div class="rbar-fill" style="width:${pct}%;background:${c.color};"></div></div><div class="rbar-amt">$${amt.toLocaleString()}</div></div>`;
       });
       html+=`</div>`;
     }
@@ -150,8 +150,8 @@ function renderReport(){
       <div class="report-stat-grid">
         <div class="rstat"><div class="rstat-val">${activeDays}/${daysInMonth}</div><div class="rstat-lbl">${isEn()?'Active days':'Días activos'}</div></div>
         <div class="rstat"><div class="rstat-val">${maxStreak}</div><div class="rstat-lbl">${isEn()?'Best streak':'Racha máxima'}</div></div>
-        ${topWo?`<div class="rstat"><div class="rstat-val" style="font-size:13px;">${topWo[0]}</div><div class="rstat-lbl">${isEn()?'Top workout':'Fav workout'} (${topWo[1]}x)</div></div>`:''}
-        ${topHa?`<div class="rstat"><div class="rstat-val" style="font-size:13px;">${topHa[0]}</div><div class="rstat-lbl">${isEn()?'Top habit':'Hábito fav'} (${topHa[1]}x)</div></div>`:''}
+        ${topWo?`<div class="rstat"><div class="rstat-val" style="font-size:13px;">${esc(topWo[0])}</div><div class="rstat-lbl">${isEn()?'Top workout':'Fav workout'} (${topWo[1]}x)</div></div>`:''}
+        ${topHa?`<div class="rstat"><div class="rstat-val" style="font-size:13px;">${esc(topHa[0])}</div><div class="rstat-lbl">${isEn()?'Top habit':'Hábito fav'} (${topHa[1]}x)</div></div>`:''}
       </div>
       <div class="rcal-grid">`;
     const dayLabels=isEn()?['M','T','W','T','F','S','S']:['L','M','M','J','V','S','D'];
@@ -353,7 +353,7 @@ function initSmartSelects(){
     gastoCatSel.dataset.ssReplaced = '1';
     const baseOpts = (setupCfg.gastoCats||DEFAULT_GASTOS);
     const gaOpts = baseOpts.includes(PAGO_CREDITO_CAT)?baseOpts:[...baseOpts,PAGO_CREDITO_CAT];
-    gastoCatSel.innerHTML = gaOpts.map(c=>`<option value="${c}">${c}</option>`).join('');
+    gastoCatSel.innerHTML = gaOpts.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
     const ss = createSmartSelect({
       id: 'gasto-cat_ss',
       options: gaOpts,
@@ -366,7 +366,7 @@ function initSmartSelects(){
         saveConfigToFirebase();
         localStorage.setItem('wp_config', JSON.stringify(setupCfg));
         // Rebuild gasto cat select options
-        gastoCatSel.innerHTML = setupCfg.gastoCats.map(c=>`<option>${c}</option>`).join('');
+        gastoCatSel.innerHTML = setupCfg.gastoCats.map(c=>`<option>${esc(c)}</option>`).join('');
         showToast(es?'Categoría agregada ✓':'Category added ✓');
       }
     });

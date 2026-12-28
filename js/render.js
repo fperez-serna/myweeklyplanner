@@ -58,8 +58,8 @@ function buildOv(){
     // Orden: wo1 · ha1 · enfoques · eventos por hora · wo2 · ha2
     const _sun='<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:middle;margin-right:3px;flex-shrink:0;"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
     const _moon='<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:middle;margin-right:3px;flex-shrink:0;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
-    if(w.wo1){const t=document.createElement('div');t.className='wtag wwo';t.innerHTML=_sun+emoji(w.wo1,WE);col.appendChild(t);}
-    if(w.ha1){const t=document.createElement('div');t.className='wtag whb';t.innerHTML=_sun+w.ha1;col.appendChild(t);}
+    if(w.wo1){const t=document.createElement('div');t.className='wtag wwo';t.innerHTML=_sun+esc(emoji(w.wo1,WE));col.appendChild(t);}
+    if(w.ha1){const t=document.createElement('div');t.className='wtag whb';t.innerHTML=_sun+esc(w.ha1);col.appendChild(t);}
     const df=focusForDay(i);
     const fd=weekData.focusDone||{};
     [1,2,3].forEach(n=>{
@@ -98,8 +98,8 @@ function buildOv(){
       }
       col.appendChild(t);
     });
-    if(w.wo2){const t=document.createElement('div');t.className='wtag wwo';t.innerHTML=_moon+w.wo2;col.appendChild(t);}
-    if(w.ha2){const t=document.createElement('div');t.className='wtag whb';t.innerHTML=_moon+w.ha2;col.appendChild(t);}
+    if(w.wo2){const t=document.createElement('div');t.className='wtag wwo';t.innerHTML=_moon+esc(w.wo2);col.appendChild(t);}
+    if(w.ha2){const t=document.createElement('div');t.className='wtag whb';t.innerHTML=_moon+esc(w.ha2);col.appendChild(t);}
     ov.appendChild(col);
   });
 }
@@ -150,7 +150,7 @@ function renderTasks(di){
     const catBar=catColor?'<div class="cat-bar" style="background:'+catColor+'"></div>':'';
     const catLbl=t.cat&&!isDone?'<div class="task-cat-lbl" style="color:'+catColor+'">'+CATS[t.cat].label+'</div>':'';
     const handleEl=isDone?'<div style="width:20px;flex-shrink:0;"></div>':'<div class="drag-handle">'+_dragHandleSVG+'</div>';
-    const textWrap='<div style="flex:1;min-width:0;"><span class="tt'+(isDone?' done':'')+'" contenteditable="true" spellcheck="false" data-id="'+t.id+'" onblur="updateTaskText(this)">'+t.text+'</span>'+(isCar&&!isDone?'<span class="cbadge">anterior</span>':'')+catLbl+'</div>';
+    const textWrap='<div style="flex:1;min-width:0;"><span class="tt'+(isDone?' done':'')+'" contenteditable="true" spellcheck="false" data-id="'+t.id+'" onblur="updateTaskText(this)">'+esc(t.text)+'</span>'+(isCar&&!isDone?'<span class="cbadge">anterior</span>':'')+catLbl+'</div>';
     d.setAttribute('data-task-id',t.id);
     d.innerHTML=handleEl+catBar+'<div class="cb'+(isDone?' done':'')+'" data-id="'+t.id+'" onclick="toggleTask(this)"><svg class="ck" viewBox="0 0 8 8"><polyline points="1,4 3,6 7,2" fill="none" stroke="white" stroke-width="1.5"/></svg></div>'+textWrap+'<button class="dx" data-id="'+t.id+'" onclick="deleteTask(this)">×</button>';
     // Drag & drop (undone tasks only)
@@ -399,7 +399,7 @@ function renderBubbles(di){
       b.title=isEn()?'Click to edit, tap ✓ to complete':'Click para editar, toca ✓ para completar';
       b.innerHTML=
         '<span onclick="event.stopPropagation();toggleFdone('+n+','+di+')" style="margin-right:5px;opacity:0.5;font-size:11px;">'+(isDone?'↩':'✓')+'</span>'+
-        '<span onclick="editBubble('+n+','+di+')" style="flex:1;cursor:text;">'+f[n]+'</span>'+
+        '<span onclick="editBubble('+n+','+di+')" style="flex:1;cursor:text;">'+esc(f[n])+'</span>'+
         '<span style="font-size:11px;margin-left:4px;opacity:0.5;" onclick="event.stopPropagation();delFocus(this)" data-n="'+n+'">✕</span>';
       b.style.cssText='display:flex;align-items:center;gap:2px;';
       c.appendChild(b);
@@ -442,7 +442,7 @@ function renderEvts(di){
     const d=document.createElement('div');d.className='ev-item';
     let del='';
     if(ev.src==='manual')del='<button class="ev-del" data-idx="'+ev.idx+'" data-di="'+di+'" onclick="delManualEv(this)">×</button>';
-    else if(ev.src==='gcal'&&ev.gcalId)del='<button class="ev-del" data-gid="'+ev.gcalId+'" onclick="delGCalEv(this)">×</button>';
+    else if(ev.src==='gcal'&&ev.gcalId)del='<button class="ev-del" data-gid="'+esc(ev.gcalId)+'" onclick="delGCalEv(this)">×</button>';
     const isManual=ev.src==='manual';
     const hasGcal=!!(ev.gcalId);
     let timeDisplay=ev.time;
@@ -458,9 +458,9 @@ function renderEvts(di){
     const editable=isManual||hasGcal;
     let evAttrs=editable?' contenteditable="true" spellcheck="false" onblur="updateEvText(this)"':'';
     if(isManual)evAttrs+=' data-idx="'+ev.idx+'"';
-    if(hasGcal)evAttrs+=' data-gcalid="'+ev.gcalId+'"';
+    if(hasGcal)evAttrs+=' data-gcalid="'+esc(ev.gcalId)+'"';
     if(!isManual&&hasGcal)evAttrs+=' data-di="'+di+'"';
-    d.innerHTML='<div class="ev-time">'+timeDisplay+'</div><div class="ev-dot"></div><div class="ev-title"'+evAttrs+'>'+ev.title+'</div>'+del;
+    d.innerHTML='<div class="ev-time">'+esc(timeDisplay)+'</div><div class="ev-dot"></div><div class="ev-title"'+evAttrs+'>'+esc(ev.title)+'</div>'+del;
     list.appendChild(d);
   });
 }

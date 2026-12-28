@@ -88,7 +88,7 @@ function updateGastosLang(lang){
     sel.innerHTML='<option value="">—</option>'+(setupCfg.workouts||DEFAULT_WORKOUTS).map(w=>{
       const en=WORKOUT_MAP[w]||w;
       const label=isEn?en:w;
-      return '<option'+(w===cur||en===cur?' selected':'')+'>'+label+'</option>';
+      return '<option'+(w===cur||en===cur?' selected':'')+'>'+esc(label)+'</option>';
     }).join('');
   });
   ['ha1','ha2'].forEach(id=>{
@@ -97,7 +97,7 @@ function updateGastosLang(lang){
     sel.innerHTML='<option value="">—</option>'+(setupCfg.habitos||DEFAULT_HABITOS).map(h=>{
       const en=HABITO_MAP[h]||h;
       const label=isEn?en:h;
-      return '<option'+(h===cur||en===cur?' selected':'')+'>'+label+'</option>';
+      return '<option'+(h===cur||en===cur?' selected':'')+'>'+esc(label)+'</option>';
     }).join('');
   });
   // Translate shopping section headers
@@ -111,7 +111,7 @@ function updateGastosLang(lang){
   if(sel){
     // Use user's custom categories if available
     const cats=(setupCfg&&setupCfg.gastoCats&&setupCfg.gastoCats.length)?setupCfg.gastoCats:[];
-    sel.innerHTML=cats.map(c=>'<option>'+c+'</option>').join('');
+    sel.innerHTML=cats.map(c=>'<option>'+esc(c)+'</option>').join('');
   }
   // Total label
   const tot=document.getElementById('gastos-total-lbl');
@@ -339,7 +339,7 @@ function renderChips(type,arr){
   arr.forEach((item,i)=>{
     const el=document.createElement('div');
     el.className='chip-item';
-    el.innerHTML='<span contenteditable="true" spellcheck="false" style="outline:none;cursor:text;min-width:4px;" onblur="editChip(\''+type+'\','+i+',this)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();}">'+item+'</span><span class="chip-x" onclick="removeChip(\''+type+'\','+i+')">×</span>';
+    el.innerHTML='<span contenteditable="true" spellcheck="false" style="outline:none;cursor:text;min-width:4px;" onblur="editChip(\''+type+'\','+i+',this)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();}">'+esc(item)+'</span><span class="chip-x" onclick="removeChip(\''+type+'\','+i+')">×</span>';
     wrap.appendChild(el);
   });
 }
@@ -610,17 +610,17 @@ function applyConfig(cfg){
   ['wo1','wo2'].forEach(id=>{
     const sel=document.getElementById(id);if(!sel)return;
     const cur=sel.value;
-    sel.innerHTML='<option value="">—</option>'+wo.map(w=>'<option'+(w===cur?' selected':'')+'>'+w+'</option>').join('');
+    sel.innerHTML='<option value="">—</option>'+wo.map(w=>'<option'+(w===cur?' selected':'')+'>'+esc(w)+'</option>').join('');
   });
   ['ha1','ha2'].forEach(id=>{
     const sel=document.getElementById(id);if(!sel)return;
     const cur=sel.value;
-    sel.innerHTML='<option value="">—</option>'+ha.map(h=>'<option'+(h===cur?' selected':'')+'>'+h+'</option>').join('');
+    sel.innerHTML='<option value="">—</option>'+ha.map(h=>'<option'+(h===cur?' selected':'')+'>'+esc(h)+'</option>').join('');
   });
   const sc=(setupCfg.shopCats&&setupCfg.shopCats.length)?setupCfg.shopCats:DEFAULT_SHOP;
   if(sc.length){applyShopCats(sc);initShoppingItems();}
   const gc=(setupCfg.gastoCats&&setupCfg.gastoCats.length)?setupCfg.gastoCats:[];
-  const sel2=document.getElementById('gasto-cat');if(sel2)sel2.innerHTML=gc.map(c=>'<option>'+c+'</option>').join('');
+  const sel2=document.getElementById('gasto-cat');if(sel2)sel2.innerHTML=gc.map(c=>'<option>'+esc(c)+'</option>').join('');
 }
 
 const SHOP_EMOJI={};
@@ -635,7 +635,7 @@ function applyShopCats(cats){
     const emoji=SHOP_EMOJI[cat]||'';
     const col=document.createElement('div');
     col.innerHTML=`
-      <div style="font-size:11px;font-weight:500;color:var(--mauve);margin-bottom:6px;">${emoji} ${cat}</div>
+      <div style="font-size:11px;font-weight:500;color:var(--mauve);margin-bottom:6px;">${emoji} ${esc(cat)}</div>
       <div id="sh-${key}"></div>
       <div class="add-row" style="margin-top:6px;">
         <input type="text" id="sh-${key}-in" placeholder="Agregar..." onkeydown="if(event.key==='Enter')addShCat('${key}')">

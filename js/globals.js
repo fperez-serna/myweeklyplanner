@@ -61,6 +61,8 @@ function getWeekDays(ref){
   const days=[];for(let i=0;i<7;i++){const x=new Date(d);x.setDate(d.getDate()+i);days.push(x);}return days;
 }
 function wid(){return'week_'+dk(weekDays[0]);}
+// Texto del usuario que va dentro de HTML: se muestra tal cual, sin interpretarse
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');}
 function emoji(n,m){if(!n)return'';const e=m[n];return e?e+' '+n:n;}
 function dayIdx(){return weekDays.findIndex(d=>dk(d)===dk(activeDate));}
 function showSync(){const s=document.getElementById('sync-badge');s.classList.add('show');setTimeout(()=>s.classList.remove('show'),2000);}

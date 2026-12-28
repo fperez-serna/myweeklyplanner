@@ -222,7 +222,7 @@ async function renderMenuDia() {
           <i data-lucide="utensils" style="width:12px;height:12px;stroke:var(--teal);stroke-width:2;flex-shrink:0;"></i>
           <span style="font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;">Menú · ${hoy}</span>
         </div>
-        <div style="font-size:12px;color:var(--text2);line-height:1.65;white-space:pre-wrap;">${seccionHoy}</div>
+        <div style="font-size:12px;color:var(--text2);line-height:1.65;white-space:pre-wrap;">${esc(seccionHoy)}</div>
       </div>
     `;
   } else {
@@ -263,7 +263,7 @@ async function renderMenuDia() {
 
     const mealRow = (label, texto) => texto ? `
       <div style="display:flex;gap:10px;font-size:11px;color:var(--text2);line-height:1.5;">
-        <span style="color:var(--text3);min-width:68px;flex-shrink:0;">${label}</span><span>${texto}</span>
+        <span style="color:var(--text3);min-width:68px;flex-shrink:0;">${label}</span><span>${esc(texto)}</span>
       </div>` : '';
 
     const meals = [
@@ -312,22 +312,22 @@ async function renderSemanaPerfecta() {
 
   el.innerHTML = `
     <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;">Semana Perfecta</div>
-    ${intencion ? `<div style="font-size:12px;font-style:italic;color:var(--text2);margin-bottom:10px;line-height:1.55;">"${intencion}"</div>` : ''}
+    ${intencion ? `<div style="font-size:12px;font-style:italic;color:var(--text2);margin-bottom:10px;line-height:1.55;">"${esc(intencion)}"</div>` : ''}
     <div style="display:flex;flex-direction:column;gap:7px;">
       <div style="display:flex;align-items:flex-start;gap:8px;padding:9px 10px;background:var(--mauve);border-radius:8px;">
         <span style="font-size:11px;color:rgba(255,255,255,.7);white-space:nowrap;padding-top:1px;">Ancla</span>
-        <span style="font-size:12px;color:#fff;font-weight:600;flex:1;line-height:1.5;">${ancla}</span>
+        <span style="font-size:12px;color:#fff;font-weight:600;flex:1;line-height:1.5;">${esc(ancla)}</span>
       </div>
       ${secundarias.map(n => `
         <div style="display:flex;align-items:flex-start;gap:8px;padding:7px 10px;background:var(--bg2);border:0.5px solid var(--border);border-radius:8px;">
           <span style="font-size:10px;color:var(--text3);white-space:nowrap;padding-top:2px;">2ª</span>
-          <span style="font-size:12px;color:var(--text);flex:1;line-height:1.5;">${n}</span>
+          <span style="font-size:12px;color:var(--text);flex:1;line-height:1.5;">${esc(n)}</span>
         </div>
       `).join('')}
       ${semilla.map(n => `
         <div style="display:flex;align-items:flex-start;gap:8px;padding:5px 10px;border-radius:8px;">
           <span style="font-size:10px;color:var(--text3);white-space:nowrap;padding-top:2px;">·</span>
-          <span style="font-size:11px;color:var(--text2);flex:1;line-height:1.5;">${n}</span>
+          <span style="font-size:11px;color:var(--text2);flex:1;line-height:1.5;">${esc(n)}</span>
         </div>
       `).join('')}
     </div>
@@ -404,7 +404,7 @@ function renderDynamicCard(fase, diaCiclo, wo1, wo2, hour) {
       : 'Dile al asistente qué vas a hacer para actualizar el planner.';
     const woIcon = woStr ? `<i data-lucide="dumbbell" style="width:14px;height:14px;stroke:var(--mauve);stroke-width:2;vertical-align:middle;margin-right:5px;"></i>` : '';
     card.innerHTML = `
-      <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px;">${woIcon}${titulo}</div>
+      <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px;">${woIcon}${esc(titulo)}</div>
       <div style="font-size:12px;color:var(--text2);line-height:1.5;">${subtitulo}</div>
     `;
     if (typeof lucide !== 'undefined') lucide.createIcons();

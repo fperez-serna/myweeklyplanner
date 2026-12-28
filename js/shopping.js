@@ -18,13 +18,13 @@ function renderSh(){
           <svg class="ck" viewBox="0 0 8 8"><polyline points="1,4 3,6 7,2" fill="none" stroke="white" stroke-width="1.5"/></svg>
         </div>
         <div class="sh-text${item.done?' bought':''}" contenteditable="true" spellcheck="false" 
-          data-cat="${key}" data-idx="${i}" onblur="updateShCat(this)">${item.text}</div>
+          data-cat="${key}" data-idx="${i}" onblur="updateShCat(this)">${esc(item.text)}</div>
         <button class="dx" onclick="delShCat('${key}',${i})">×</button>
       </div>`).join('');
     col.innerHTML=`
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-        <span style="font-size:11px;font-weight:500;color:var(--mauve);">${emoji} ${catName}</span>
-        <button onclick="shareShCat('${key}','${catName.replace(/'/g,"\\'")}')" title="${isEn()?'Share':'Compartir'}" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:var(--mauve);line-height:1;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg></button>
+        <span style="font-size:11px;font-weight:500;color:var(--mauve);">${emoji} ${esc(catName)}</span>
+        <button data-name="${esc(catName)}" onclick="shareShCat('${key}',this.dataset.name)" title="${isEn()?'Share':'Compartir'}" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:var(--mauve);line-height:1;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg></button>
       </div>
       <div id="sh-${key}">${itemsHtml}</div>
       <div class="add-row" style="margin-top:6px;">
@@ -122,8 +122,8 @@ function renderGastos(di){
     const c=getGastoColor(g.cat);
     const tr=document.createElement('tr');
     tr.innerHTML=
-      '<td style="padding:6px;border-bottom:0.5px solid var(--border);"><span contenteditable="true" spellcheck="false" data-idx="'+i+'" onblur="updateGastoDesc(this)" style="color:var(--text);outline:none;">'+g.desc+'</span>'+(g.pagoCon?'<br><span style="font-size:9px;color:var(--text3);">'+g.pagoCon+(g.cuentaOrigen?' · desde '+g.cuentaOrigen:'')+'</span>':'')+'</td>'+
-      '<td style="padding:6px;border-bottom:0.5px solid var(--border);"><span style="font-size:10px;padding:2px 7px;border-radius:99px;background:'+c.bg+';color:'+c.color+';cursor:pointer;" onclick="editGastoCat(this,'+i+')" title="'+(isEn()?'Click to edit':'Click para editar')+'">'+g.cat+'</span></td>'+
+      '<td style="padding:6px;border-bottom:0.5px solid var(--border);"><span contenteditable="true" spellcheck="false" data-idx="'+i+'" onblur="updateGastoDesc(this)" style="color:var(--text);outline:none;">'+esc(g.desc)+'</span>'+(g.pagoCon?'<br><span style="font-size:9px;color:var(--text3);">'+esc(g.pagoCon)+(g.cuentaOrigen?' · desde '+esc(g.cuentaOrigen):'')+'</span>':'')+'</td>'+
+      '<td style="padding:6px;border-bottom:0.5px solid var(--border);"><span style="font-size:10px;padding:2px 7px;border-radius:99px;background:'+c.bg+';color:'+c.color+';cursor:pointer;" onclick="editGastoCat(this,'+i+')" title="'+(isEn()?'Click to edit':'Click para editar')+'">'+esc(g.cat)+'</span></td>'+
       '<td style="padding:6px;border-bottom:0.5px solid var(--border);text-align:right;"><span contenteditable="true" spellcheck="false" data-idx="'+i+'" onblur="updateGastoMonto(this)" style="color:var(--text);outline:none;">$'+g.monto.toLocaleString()+'</span></td>'+
       '<td style="padding:6px;border-bottom:0.5px solid var(--border);"><button style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px;" onclick="delGasto('+i+')">×</button></td>';
     body.appendChild(tr);
@@ -211,7 +211,7 @@ function renderGastosTotals(di){
     const c=getGastoColor(cat);
     const div=document.createElement('div');
     div.style.cssText='background:var(--bg2);border-radius:7px;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;';
-    div.innerHTML='<span style="font-size:11px;color:var(--text2);">'+cat+'</span>'+
+    div.innerHTML='<span style="font-size:11px;color:var(--text2);">'+esc(cat)+'</span>'+
       '<span style="font-size:12px;font-weight:500;color:var(--text);">$'+amt.toLocaleString()+'</span>';
     rubros.appendChild(div);
   });

@@ -886,7 +886,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
 
   budgetData.income.forEach((inc,i)=>{
     html+=`<div class="budget-inc-row">
-      <div class="budget-inc-name">${inc.desc}</div>
+      <div class="budget-inc-name">${esc(inc.desc)}</div>
       <div style="display:flex;align-items:center;gap:10px;">
         <div class="budget-inc-amt" onclick="budgetEditAmt(this,'income',${i})">${fmt(inc.amt)}</div>
         <button class="budget-inc-del" onclick="budgetDelIncome(${i})">×</button>
@@ -924,7 +924,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       <div class="budget-group-header" onclick="budgetToggle(${gi})">
         <div style="display:flex;align-items:center;gap:6px;">
           <div class="drag-handle budget-group-drag" data-gi="${gi}" onclick="event.stopPropagation()" style="cursor:grab;"><svg width="12" height="10" viewBox="0 0 12 10" fill="currentColor"><rect y="0" width="12" height="1.5" rx=".75"/><rect y="4" width="12" height="1.5" rx=".75"/><rect y="8" width="12" height="1.5" rx=".75"/></svg></div>
-          <div class="budget-group-name" id="grp-name-${gi}" onclick="event.stopPropagation();budgetEditGroupName(${gi})" style="cursor:text;border-bottom:1px dashed var(--border);">${group.name}</div>
+          <div class="budget-group-name" id="grp-name-${gi}" onclick="event.stopPropagation();budgetEditGroupName(${gi})" style="cursor:text;border-bottom:1px dashed var(--border);">${esc(group.name)}</div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:11px;color:var(--text3);">${fmt(groupActual)} / ${fmt(groupPresup)}</span>
@@ -944,24 +944,24 @@ function renderBudget(dashboardTotals,forceExpand=false){
 
     group.subs.forEach((sub,si)=>{
       const cls=sub.presup>0?(sub.actual>sub.presup?'over':'ok'):'neutral';
-      const catOpts2=cats.map(c=>`<option value="${c}" ${c===sub.rubro?'selected':''}>${c}</option>`).join('');
+      const catOpts2=cats.map(c=>`<option value="${esc(c)}" ${c===sub.rubro?'selected':''}>${esc(c)}</option>`).join('');
       const pct=sub.presup>0?Math.min(100,Math.round((sub.actual/sub.presup)*100)):0;
       const diff=sub.presup-sub.actual;
       html+=`<div class="budget-sub-row" data-gi="${gi}" data-si="${si}" style="grid-template-columns:20px 1fr 68px 68px 160px 20px 20px;">
         <div class="drag-handle budget-drag-handle" data-gi="${gi}" data-si="${si}"><svg width="12" height="10" viewBox="0 0 12 10" fill="currentColor"><rect y="0" width="12" height="1.5" rx=".75"/><rect y="4" width="12" height="1.5" rx=".75"/><rect y="8" width="12" height="1.5" rx=".75"/></svg></div>
         <div style="min-width:0;overflow:hidden;">
-          <div class="budget-sub-name ${cls}" onclick="budgetEditSubName(${gi},${si},this)" style="cursor:pointer;" title="${es?'Clic para editar':'Click to edit'}">${sub.name}</div>
+          <div class="budget-sub-name ${cls}" onclick="budgetEditSubName(${gi},${si},this)" style="cursor:pointer;" title="${es?'Clic para editar':'Click to edit'}">${esc(sub.name)}</div>
           <div class="budget-mini-bar"><div class="budget-mini-fill" style="width:${pct}%;background:${diff>=0?'var(--teal)':'#c0392b'};"></div></div>
         </div>
         <div class="budget-amt editable" onclick="budgetEditSub(${gi},${si},'presup',this)">${fmt(sub.presup)}</div>
         <div class="budget-amt ${cls} editable" onclick="budgetEditSub(${gi},${si},'actual',this)">${fmt(sub.actual)}</div>
-        <div class="ss-budget-rubro" data-gi="${gi}" data-si="${si}" data-val="${sub.rubro||''}"></div>
+        <div class="ss-budget-rubro" data-gi="${gi}" data-si="${si}" data-val="${esc(sub.rubro)}"></div>
         <div></div>
         <button onclick="budgetDelSub(${gi},${si})" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:14px;padding:0;line-height:1;">×</button>
       </div>
       <!-- Mobile layout -->
       <div class="budget-sub-mobile-row">
-        <div class="budget-sub-name ${cls}" onclick="budgetEditSubName(${gi},${si},this)" style="cursor:pointer;font-size:13px;margin-bottom:4px;">${sub.name}</div>
+        <div class="budget-sub-name ${cls}" onclick="budgetEditSubName(${gi},${si},this)" style="cursor:pointer;font-size:13px;margin-bottom:4px;">${esc(sub.name)}</div>
         <div class="budget-mini-bar" style="margin-bottom:6px;"><div class="budget-mini-fill" style="width:${pct}%;background:${diff>=0?'var(--teal)':'#c0392b'};"></div></div>
         <div style="display:grid;grid-template-columns:auto auto 8px auto auto 1fr 20px;align-items:center;gap:3px;">
           <span style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;">Presup.</span>
@@ -969,14 +969,14 @@ function renderBudget(dashboardTotals,forceExpand=false){
           <span style="color:var(--border);text-align:center;">·</span>
           <span style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.04em;">${es?'Real':'Actual'}</span>
           <span class="budget-amt ${cls} editable" onclick="budgetEditSub(${gi},${si},'actual',this)">${fmt(sub.actual)}</span>
-          <div class="ss-budget-rubro-mobile" data-gi="${gi}" data-si="${si}" data-val="${sub.rubro||''}"></div>
+          <div class="ss-budget-rubro-mobile" data-gi="${gi}" data-si="${si}" data-val="${esc(sub.rubro)}"></div>
           <button onclick="budgetDelSub(${gi},${si})" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:16px;padding:0;line-height:1;">×</button>
         </div>
       </div>`;
     });
 
     // Add sub row
-    const catOpts=cats.map(c=>`<option value="${c}">${c}</option>`).join('');
+    const catOpts=cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
     html+=`<div class="budget-add-sub" id="addsub-${gi}">
         <div></div>
         <input class="budget-sinput" type="text" placeholder="${es?'Nueva subcategoría...':'New subcategory...'}" id="bsub-name-${gi}"/>
@@ -1020,7 +1020,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       const minPago=saldoInteres>0?Math.max(intMensual+saldoInteres*0.015,intMensual*1.1):0;
       const pagado=debt.totalOriginal>0?Math.min(100,Math.round(isTarjeta?(effectiveSaldo/debt.totalOriginal)*100:((debt.totalOriginal-effectiveSaldo)/debt.totalOriginal)*100)):0;
       const barColor=isTarjeta?(pagado<=40?'#27ae60':pagado<=70?'#f39c12':'#c0392b'):(pagado<=30?'#c0392b':pagado<=60?'#f39c12':'#27ae60');
-      const diasLabel=debt.fechaPago?`<i data-lucide="calendar" style="width:11px;height:11px;vertical-align:middle;display:inline-block;margin-right:3px;"></i>${es?'Pago: ':'Due: '}${debt.fechaPago}`:es?'Sin fecha de pago':'No due date';
+      const diasLabel=debt.fechaPago?`<i data-lucide="calendar" style="width:11px;height:11px;vertical-align:middle;display:inline-block;margin-right:3px;"></i>${es?'Pago: ':'Due: '}${esc(debt.fechaPago)}`:es?'Sin fecha de pago':'No due date';
       const rateLbl=debt.tasaTipo==='cat'?'CAT':debt.tasaTipo==='apr'?'APR':debt.tasaTipo==='anual'?(es?'Tasa anual':'Ann. rate'):(es?'Tasa mensual':'Monthly rate');
       const rateDisplay=debt.tasaTipo&&debt.tasaTipo!=='mensual'&&debt.tasaAnual?`${debt.tasaAnual}% ${rateLbl}`:`${debt.tasa}% ${rateLbl}`;
       const corteInfo=(()=>{
@@ -1056,7 +1056,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       html+=`<div class="debt-card">
         <div class="debt-card-header">
           <div>
-            <div class="debt-card-name">${debt.nombre}</div>
+            <div class="debt-card-name">${esc(debt.nombre)}</div>
             <div style="font-size:10px;color:var(--text3);margin-top:2px;">${diasLabel}</div>
             ${corteInfo}
           </div>
@@ -1173,7 +1173,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       :`<span class="budget-tag-over">${fmt(diff)}</span>`;
     const sincTag=sinc>0?`<span class="budget-tag-sinc">${fmt(sinc)}</span>`:`<span style="color:var(--text3);">$0</span>`;
     html+=`<tr>
-      <td><div>${rubro}<div class="budget-mini-bar"><div class="budget-mini-fill" style="width:${pct}%;background:${diff>=0?'var(--teal)':'#c0392b'};"></div></div></div></td>
+      <td><div>${esc(rubro)}<div class="budget-mini-bar"><div class="budget-mini-fill" style="width:${pct}%;background:${diff>=0?'var(--teal)':'#c0392b'};"></div></div></div></td>
       <td>${fmt(data.presup)}</td>
       <td class="budget-hide-mobile">${fmt(data.manual)}</td>
       <td>${fmt(dash)}</td>
@@ -1182,7 +1182,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
     </tr>`;
     // Mobile card version
     mobileCards+=`<div class="budget-rubro-card">
-      <div class="budget-rubro-card-name">${rubro}</div>
+      <div class="budget-rubro-card-name">${esc(rubro)}</div>
       <div class="budget-rubro-card-grid">
         <div class="budget-rubro-card-item">
           <div class="budget-rubro-card-lbl">${es?'Presupuesto':'Budget'}</div>
@@ -1263,7 +1263,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       </div>
       ${annualData.income.map((item,i)=>`
       <div style="display:grid;grid-template-columns:1fr 80px 80px 70px 24px;gap:4px;padding:7px 12px;border-bottom:0.5px solid var(--border);align-items:center;">
-        <span style="font-size:12px;color:var(--text);">${item.name}</span>
+        <span style="font-size:12px;color:var(--text);">${esc(item.name)}</span>
         <span style="font-size:12px;text-align:right;color:var(--text);">${fmt(item.amt)}</span>
         <span style="font-size:12px;text-align:right;color:var(--text3);">${fmt(Math.round(item.amt/12))}</span>
         <span style="font-size:11px;text-align:right;color:var(--text3);">${item.month}</span>
@@ -1294,7 +1294,7 @@ function renderBudget(dashboardTotals,forceExpand=false){
       </div>
       ${annualData.expenses.map((item,i)=>`
       <div style="display:grid;grid-template-columns:1fr 80px 80px 70px 24px;gap:4px;padding:7px 12px;border-bottom:0.5px solid var(--border);align-items:center;">
-        <span style="font-size:12px;color:var(--text);">${item.name}</span>
+        <span style="font-size:12px;color:var(--text);">${esc(item.name)}</span>
         <span style="font-size:12px;text-align:right;color:var(--text);">${fmt(item.amt)}</span>
         <span style="font-size:12px;text-align:right;color:var(--text3);">${fmt(Math.round(item.amt/12))}</span>
         <span style="font-size:11px;text-align:right;color:var(--text3);">${item.month}</span>
@@ -1815,7 +1815,7 @@ function budgetEditDebt(di){
     <div class="debt-add-grid">
       <div style="grid-column:1/-1;">
         <div class="debt-card-lbl">${es?'Descripción':'Description'}</div>
-        <input id="d-nombre" class="debt-sinput" value="${debt.nombre}" style="margin-top:3px;"/>
+        <input id="d-nombre" class="debt-sinput" value="${esc(debt.nombre)}" style="margin-top:3px;"/>
       </div>
       <div style="grid-column:1/-1;">
         <div class="debt-card-lbl">${es?'Tipo de deuda':'Debt type'}</div>
@@ -1834,7 +1834,7 @@ function budgetEditDebt(di){
       </div>
       <div>
         <div class="debt-card-lbl">${es?'Fecha límite de pago':'Payment due date'}</div>
-        <input id="d-fecha" class="debt-sinput" type="text" value="${debt.fechaPago||''}" style="margin-top:3px;"/>
+        <input id="d-fecha" class="debt-sinput" type="text" value="${esc(debt.fechaPago)}" style="margin-top:3px;"/>
         <div style="font-size:10px;color:var(--text3);margin-top:4px;font-style:italic;">${es?'Este es el último día para pagar sin intereses.':'This is the last day to pay without interest.'}</div>
       </div>
       <div id="d-corte-wrap" style="display:${(debt.tipo||'fijo')==='tarjeta'?'block':'none'};">
@@ -1916,7 +1916,7 @@ function budgetDelDebt(di){
   if(!debt)return;
   const es=!isEn();
   const tipo=debt.tipo==='tarjeta'?(es?'tarjeta':'card'):(es?'préstamo':'loan');
-  showConfirm(`${es?'¿Eliminar':'Delete'} ${tipo} <strong>${debt.nombre}</strong>?<br><span style="font-size:12px;color:var(--text3);">${es?'Esta acción no se puede deshacer.':'This cannot be undone.'}</span>`,async()=>{
+  showConfirm(`${es?'¿Eliminar':'Delete'} ${tipo} <strong>${esc(debt.nombre)}</strong>?<br><span style="font-size:12px;color:var(--text3);">${es?'Esta acción no se puede deshacer.':'This cannot be undone.'}</span>`,async()=>{
     if(!budgetData.debts||!budgetData.debts[di])return;
     budgetData.debts.splice(di,1);
     await saveBudgetConfig();
